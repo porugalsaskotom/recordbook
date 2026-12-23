@@ -9,7 +9,7 @@ function response(status, body) {
 }
 
 function isStartCommand(text) {
-  const command = text.trim().split(/\\s+/, 1)[0];
+  const command = text.trim().split(/\s+/, 1)[0];
   return command === "/start" || command === "/start@recordbook_bujhm_bot";
 }
 
