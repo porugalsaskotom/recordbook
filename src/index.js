@@ -186,11 +186,11 @@ async function renderCategory(token, state, db, categoryId) {
   keyboard.push([{ text: "➕ добавить", callback_data: "add" }]);
   if (categoryId !== null && categoryId !== undefined) {
     keyboard.push([{ text: "переименовать категорию", callback_data: `rename_c:${categoryId}` }]);
-    keyboard.push([{ text: "← назад", callback_data: "back" }]);
+    keyboard.push([{ text: "← назад", callback_data: "up" }]);
   }
 
   await saveState(db, state);
-  await editScreen(token, state, lines.join("\\n"), keyboard);
+  await editScreen(token, state, lines.join("\n"), keyboard);
 }
 
 async function renderObject(token, state, db, objectId) {
@@ -205,7 +205,7 @@ async function renderObject(token, state, db, objectId) {
 
   await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`, [
     [{ text: "переименовать объект", callback_data: `rename_o:${object.id}` }],
-    [{ text: "← назад", callback_data: "back" }]
+    [{ text: "← назад", callback_data: "list" }]
   ]);
 }
 
@@ -249,7 +249,13 @@ async function handleCallback(token, db, callback) {
   await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
 
   if (data === "add") return showAddMenu(token, state);
-  if (data === "back") return renderCategory(token, state, db, state.current_category_id);
+  if (data === "list") return renderCategory(token, state, db, state.current_category_id);
+  if (data === "up") {
+    const current = state.current_category_id === null
+      ? null
+      : await db.prepare("SELECT parent_id FROM categories WHERE id = ?").bind(state.current_category_id).first();
+    return renderCategory(token, state, db, current?.parent_id ?? null);
+  }
   if (data === "cancel") return renderCategory(token, state, db, state.current_category_id);
 
   if (data === "add_c") return beginInput(token, state, db, "add_category");
@@ -280,7 +286,7 @@ async function startBot(token, db, chatId) {
 
   const sent = await telegram(token, "sendMessage", {
     chat_id: chatId,
-    text: "recordbook\\n\\n<i>пока здесь ничего нет</i>",
+    text: "recordbook\n\n<i>пока здесь ничего нет</i>",
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [[{ text: "➕ добавить", callback_data: "add" }]]
