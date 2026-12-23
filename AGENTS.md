@@ -1,29 +1,46 @@
 # Инструкции для AI-агентов
 
-## Проект
-
-Recordbook — личный Telegram-бот на TypeScript, Cloudflare Workers и Cloudflare D1. Первая версия предназначена для одного пользователя. Реализуйте только сценарии, которые согласованы с пользователем; не добавляйте функции или обобщённые механизмы на предположениях о будущем.
+Этот файл - точка входа для AI-работы в репозитории. Сначала прочитайте README, затем применимые общие стандарты и локальные документы.
 
 ## Общие стандарты
 
-Перед изменениями прочитайте применимые документы Project Standards:
+Recordbook наследует применимые правила [Project Standards](https://github.com/porugalsaskotom/project-standards). Общие правила остаются в исходном репозитории; не копируйте их сюда.
 
-- [Рабочий процесс разработки](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/development.md) — обязательный источник правил по изменениям, проверкам, Git и доставке.
-- [Общение и совместная работа](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/communication.md) — решения, уточнения и отчёты пользователю.
-- [Архитектура и работа с данными](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/architecture.md) — границы модулей, расширяемость и совместимость хранимых данных.
-- [Telegram-боты](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bots.md) — если изменяется обработка Telegram updates, callback-кнопки или многошаговые сценарии.
-- [Cloudflare Workers](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/cloudflare-workers.md) — если изменяются развёртывание, настройки Workers или ресурсы Cloudflare.
-- [Тексты интерфейса](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/workflow/interface-copy.md), [типографика](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/principles/typography.md) и [минимализм интерфейса](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/principles/interface-minimalism.md) — при изменении текста бота.
+- [Инициализация и выбор стандартов](https://github.com/porugalsaskotom/project-standards/blob/main/project-setup/selection-guide.md) - выбрать только применимые документы и локальные инструкции.
+- [Общение и совместная работа](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/communication.md) - решения, уточнения и отчёты пользователю.
+- [Рабочий процесс разработки](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/development.md) - изменения, документация, проверки, Git и доставка.
+- [Автономный режим](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/autonomous-mode.md) - когда пользователь поручил продолжающуюся работу.
+- [Архитектура и данные](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/architecture.md) - границы модулей, расширение и совместимость данных.
+- [Telegram-боты](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bots.md) - Telegram updates, callback-кнопки и многошаговые сценарии.
+- [Cloudflare Workers](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/cloudflare-workers.md) - только при настройке Workers, D1 и развёртывания.
+- [Работа с текстами интерфейса](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/workflow/interface-copy.md) - источник и проверка текста бота.
+- [Типографика](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/principles/typography.md) и [контекстный минимализм](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/principles/interface-minimalism.md) - при создании или изменении пользовательского текста.
 
-У проекта пока нет локальных стандартов. Если позже появятся локальные документы, сначала прочитайте их и соответствующие общие источники.
+Перед работой по теме прочитайте общий документ и соответствующий локальный документ, если он существует. Отсутствие локального документа означает, что применяется общий стандарт напрямую.
 
-## Ограничения и безопасность
+## Локальные решения Recordbook
 
-- Не добавляйте Telegram-токен, Cloudflare-токены, webhook secrets или другие секреты в Git.
-- Не сохраняйте реальные пользовательские данные в исходниках, примерах или документации.
-- Перед добавлением зависимости, внешнего сервиса или существенного архитектурного решения объясните его назначение и компромиссы пользователю.
-- Сначала согласуйте поведение продукта; не расширяйте объём самостоятельно.
+Сейчас отдельные локальные стандарты не добавлены: согласованных специфичных правил для архитектуры и интерфейса пока нет. Добавляйте локальный документ только когда он фиксирует подтверждённое правило или контракт Recordbook; в начале такого документа указывайте ссылку на общий источник, который он уточняет.
 
-## Текущее состояние
+Подтверждённые рамки продукта перечислены в README. Команды, тексты, кнопки, порядок сценариев и подробная схема данных пока не определены. Не принимайте эти решения за пользователя.
 
-Сначала требуется определить и согласовать первые пользовательские сценарии. Не предполагайте, что команды, кнопки или схема данных уже выбраны.
+## Ориентир по оформлению проекта
+
+Репозиторий [reminder](https://github.com/porugalsaskotom/reminder) служит примером того, как отделять общие стандарты от локальных правил, архитектуры и интерфейсных решений. Используйте его только как образец организации документации и следования стандартам. Не переносите предметные функции напоминаний в Recordbook.
+
+## Технические ограничения
+
+- Проект использует JavaScript с ES modules, Cloudflare Workers и Cloudflare D1.
+- Первая версия предназначена одному пользователю; не добавляйте многопользовательские функции, пока пользователь их не запросит.
+- Не добавляйте токены, webhook secrets, другие учётные данные или реальные пользовательские данные в Git.
+- Не добавляйте зависимости, сервисы или архитектурные слои без ясной необходимости; существенные компромиссы сначала обсудите.
+- Изменения хранимых данных должны сохранять совместимость. Миграции делайте явными и ограниченными, с планом восстановления при затрагивании существующих данных.
+- Не создавайте и не запускайте тесты, сборки, линтеры или CI, если пользователь явно не попросил или локальное правило проекта этого не требует. Наследуйте общий Development workflow.
+
+## Начало задачи
+
+1. Прочитайте README и соответствующие стандарты и локальные документы.
+2. Осмотрите текущую структуру проекта и затронутые потоки.
+3. Найдите существующий шаблон до добавления абстракции или зависимости.
+4. Объясните значимые архитектурные, безопасностные, стоимостные или эксплуатационные компромиссы до выбора.
+5. Сделайте минимальное согласованное изменение и обновите документацию, если изменились поведение, настройка или структура.
