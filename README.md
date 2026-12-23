@@ -58,7 +58,15 @@ Workflow использует только секреты репозитория
 - `npm run dev` - запустить локальный Worker
 - `npm run d1:migrate:local` - применить миграции к локальной D1
 
-Production-миграции выполняются отдельно от развёртывания Worker. Перед первым использованием категорий и объектов примените миграцию `0002_categories_and_objects.sql` к production D1 отдельно от автоматического deploy.
+Production-миграции выполняются отдельно от развёртывания Worker. Для этого добавлен отдельный ручной workflow **Apply production D1 migrations** в GitHub Actions.
+
+Перед первым запуском добавьте в GitHub Actions repository secrets:
+- `CLOUDFLARE_API_TOKEN` - Cloudflare API token с правом редактирования D1 для нужного аккаунта
+- `CLOUDFLARE_ACCOUNT_ID` - ID Cloudflare-аккаунта, в котором находится `recordbook-db`
+
+После этого откройте [Actions](https://github.com/porugalsaskotom/recordbook/actions), выберите **Apply production D1 migrations** и нажмите **Run workflow**. Workflow применит только ещё не применённые миграции из каталога `migrations/`. Повторный запуск безопасен: уже применённые миграции Wrangler пропускает.
+
+Запускайте workflow после добавления новой SQL-миграции и до проверки функциональности, которая от неё зависит. Обычные изменения кода не требуют ручного запуска этого workflow. Production-миграции намеренно не запускаются автоматически при каждом deploy.
 
 ## Стандарты проекта
 
