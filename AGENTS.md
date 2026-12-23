@@ -9,6 +9,7 @@ Recordbook — личный Telegram-бот на TypeScript, Cloudflare Workers 
 Перед изменениями прочитайте применимые документы Project Standards:
 
 - [Рабочий процесс разработки](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/development.md) — обязательный источник правил по изменениям, проверкам, Git и доставке.
+- [Общение и совместная работа](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/communication.md) — решения, уточнения и отчёты пользователю.
 - [Архитектура и работа с данными](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/architecture.md) — границы модулей, расширяемость и совместимость хранимых данных.
 - [Telegram-боты](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bots.md) — если изменяется обработка Telegram updates, callback-кнопки или многошаговые сценарии.
 - [Cloudflare Workers](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/cloudflare-workers.md) — если изменяются развёртывание, настройки Workers или ресурсы Cloudflare.
