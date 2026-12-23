@@ -38,7 +38,14 @@ Worker принимает Telegram webhook на пути `/webhook`. В личн
 - `TELEGRAM_WEBHOOK_SECRET` - случайная строка из букв, цифр, `_` и `-`; сохраните её, она понадобится при регистрации webhook
 - `OWNER_TELEGRAM_ID` - ваш числовой Telegram ID; его можно узнать у `@userinfobot`
 
-Затем из корня репозитория запустите `./scripts/set-webhook.ps1` в PowerShell. Скрипт запросит токен и webhook-секрет скрытым вводом и зарегистрирует webhook. Значения не сохраняются в файлы. Не отправляйте токен в чат и не коммитьте секреты.
+Для регистрации webhook без локальной копии репозитория используйте GitHub Actions:
+
+1. Откройте [секреты Actions](https://github.com/porugalsa-s-kotom/recordbook/settings/secrets/actions) и нажмите **New repository secret**.
+2. Добавьте `TELEGRAM_BOT_TOKEN` со значением токена BotFather и `TELEGRAM_WEBHOOK_SECRET` с тем же значением, которое сохранено в Cloudflare Worker. Эти секреты нужны GitHub Actions только для вызова Telegram `setWebhook`. `OWNER_TELEGRAM_ID` в GitHub добавлять не нужно.
+3. Откройте вкладку [Actions](https://github.com/porugalsa-s-kotom/recordbook/actions), выберите **Register Telegram webhook**, нажмите **Run workflow**, затем ещё раз **Run workflow**.
+4. Убедитесь, что запуск завершился зелёной отметкой и сообщением `Telegram webhook registered successfully.`. После этого отправьте боту `/start` в личном чате.
+
+Workflow использует только секреты репозитория, не записывает их в файлы и не печатает токен в лог. Токен не добавляйте в исходники, README или другие коммиты.
 
 
 ## Локальная разработка
