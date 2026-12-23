@@ -215,7 +215,7 @@ async function showAddMenu(token, state) {
   await editScreen(token, state, COPY.chooseAdd, [
     [{ text: COPY.category, callback_data: "add_c" }],
     [{ text: COPY.object, callback_data: "add_o" }],
-    [{ text: "← назад", callback_data: "list" }]
+    [{ text: COPY.back, callback_data: "list" }]
   ]);
 }
 
@@ -288,7 +288,7 @@ async function startBot(token, db, chatId) {
 
   const sent = await telegram(token, "sendMessage", {
     chat_id: chatId,
-    text: "recordbook\n\n<i>пока здесь ничего нет</i>",
+    text: \`\${COPY.title}\n\n<i>\${COPY.empty}</i>\`,
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [[{ text: COPY.add, callback_data: "add" }]]
@@ -313,7 +313,7 @@ async function handleText(token, db, message) {
   const name = message.text.trim();
   if (!name || name.length > MAX_NAME_LENGTH) {
     await editScreen(token, state, "название должно содержать от 1 до 100 символов", [
-      [{ text: "отмена", callback_data: "cancel" }]
+      [{ text: COPY.cancel, callback_data: "cancel" }]
     ]);
     return;
   }
