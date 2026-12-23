@@ -1,0 +1,9 @@
+name = "recordbook-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-23"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "recordbook-db"
+database_id = "6fb8cecd-2229-4619-8412-3ea2cf5539fc"
+migrations_dir = "migrations"
