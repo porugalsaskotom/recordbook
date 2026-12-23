@@ -1,5 +1,6 @@
 name: Deploy Worker to Cloudflare
 
+# Deploys the production Worker after application or deployment configuration changes.
 on:
   push:
     branches:
