@@ -1,3 +1,5 @@
+import { COPY } from "./copy.js";
+
 const WEBHOOK_PATH = "/webhook";
 const OWNER_ID = "OWNER_TELEGRAM_ID";
 const UPDATE_LEASE_SECONDS = 300;
@@ -128,7 +130,7 @@ async function showRoot(token, state, db) {
 }
 
 async function renderCategory(token, state, db, categoryId) {
-  let title = "recordbook";
+  let title = COPY.title;
   if (categoryId !== null && categoryId !== undefined) {
     const category = await db.prepare(
       "SELECT id, name, parent_id FROM categories WHERE id = ?"
@@ -170,7 +172,7 @@ async function renderCategory(token, state, db, categoryId) {
 
   const lines = [`<b>${escapeHtml(title)}</b>`, ""];
   if (entries.length === 0) {
-    lines.push("<i>пока здесь ничего нет</i>");
+    lines.push(`<i>${COPY.empty}</i>`);
   } else {
     entries.forEach((item, index) => {
       const icon = item.type === "category" ? "📁" : "▫️";
@@ -183,10 +185,10 @@ async function renderCategory(token, state, db, categoryId) {
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
-  keyboard.push([{ text: "➕ добавить", callback_data: "add" }]);
+  keyboard.push([{ text: COPY.add, callback_data: "add" }]);
   if (categoryId !== null && categoryId !== undefined) {
-    keyboard.push([{ text: "переименовать категорию", callback_data: `rename_c:${categoryId}` }]);
-    keyboard.push([{ text: "← назад", callback_data: "up" }]);
+    keyboard.push([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
+    keyboard.push([{ text: COPY.back, callback_data: "up" }]);
   }
 
   await saveState(db, state);
@@ -204,15 +206,15 @@ async function renderObject(token, state, db, objectId) {
   }
 
   await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`, [
-    [{ text: "переименовать объект", callback_data: `rename_o:${object.id}` }],
-    [{ text: "← назад", callback_data: "list" }]
+    [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
+    [{ text: COPY.back, callback_data: "list" }]
   ]);
 }
 
 async function showAddMenu(token, state) {
-  await editScreen(token, state, "что добавить?", [
-    [{ text: "категорию", callback_data: "add_c" }],
-    [{ text: "объект", callback_data: "add_o" }],
+  await editScreen(token, state, COPY.chooseAdd, [
+    [{ text: COPY.category, callback_data: "add_c" }],
+    [{ text: COPY.object, callback_data: "add_o" }],
     [{ text: "← назад", callback_data: "list" }]
   ]);
 }
@@ -223,13 +225,13 @@ async function beginInput(token, state, db, action, targetId = null) {
   await saveState(db, state);
 
   const prompt = action === "rename_category" || action === "rename_object"
-    ? "введи новое название"
+    ? COPY.promptRename
     : action === "add_category"
-      ? "введи название категории"
-      : "введи название объекта";
+      ? COPY.promptAddCategory
+      : COPY.promptAddObject;
 
   await editScreen(token, state, prompt, [
-    [{ text: "отмена", callback_data: "cancel" }]
+    [{ text: COPY.cancel, callback_data: "cancel" }]
   ]);
 }
 
@@ -241,7 +243,7 @@ async function handleCallback(token, db, callback) {
       callback.message?.message_id !== state.message_id) {
     await telegram(token, "answerCallbackQuery", {
       callback_query_id: callback.id,
-      text: "экран уже устарел"
+      text: COPY.staleScreen
     });
     return;
   }
@@ -289,7 +291,7 @@ async function startBot(token, db, chatId) {
     text: "recordbook\n\n<i>пока здесь ничего нет</i>",
     parse_mode: "HTML",
     reply_markup: {
-      inline_keyboard: [[{ text: "➕ добавить", callback_data: "add" }]]
+      inline_keyboard: [[{ text: COPY.add, callback_data: "add" }]]
     }
   });
 
