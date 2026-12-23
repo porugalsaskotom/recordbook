@@ -288,7 +288,7 @@ async function startBot(token, db, chatId) {
 
   const sent = await telegram(token, "sendMessage", {
     chat_id: chatId,
-    text: \`\${COPY.title}\n\n<i>\${COPY.empty}</i>\`,
+    text: `${COPY.title}\n\n<i>${COPY.empty}</i>`,
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [[{ text: COPY.add, callback_data: "add" }]]
