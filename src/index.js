@@ -179,7 +179,7 @@ async function renderCategory(token, state, db, categoryId) {
   }
 
   const keyboard = entries.map(item => [{
-    text: `${item.type === "category" ? "📁" : "▫️"} ${item.name}`,
+    text: `${item.type === "category" ? "📁" : "▫️"} ${item.name.length > 58 ? item.name.slice(0, 57) + "…" : item.name}`,
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
@@ -213,7 +213,7 @@ async function showAddMenu(token, state) {
   await editScreen(token, state, "что добавить?", [
     [{ text: "категорию", callback_data: "add_c" }],
     [{ text: "объект", callback_data: "add_o" }],
-    [{ text: "← назад", callback_data: "back" }]
+    [{ text: "← назад", callback_data: "list" }]
   ]);
 }
 
