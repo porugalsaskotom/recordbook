@@ -2,6 +2,11 @@ name: Register Telegram webhook
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/register-telegram-webhook.yml
 
 permissions:
   contents: read
