@@ -1,6 +1,7 @@
 name = "recordbook-bot"
 main = "src/index.js"
 compatibility_date = "2026-12-23"
+preview_urls = false
 
 [[d1_databases]]
 binding = "DB"
