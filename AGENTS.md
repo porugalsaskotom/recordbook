@@ -37,6 +37,7 @@ Recordbook наследует применимые правила [Project Stand
 - `src/copy.js` - пользовательские сообщения
 - `migrations/` - последовательные SQL-миграции D1
 - `wrangler.toml` - настройки Worker и привязка production D1
+- `.github/workflows/register-telegram-webhook.yml` - ручная регистрация Telegram webhook через GitHub Actions
 
 D1 пока хранит только таблицу `telegram_updates`, нужную для защиты от повторной обработки Telegram updates. Не добавляйте таблицы категорий или объектов до согласования и реализации соответствующих функций.
 
@@ -45,7 +46,9 @@ D1 пока хранит только таблицу `telegram_updates`, нуж�
 - Webhook доступен только методом POST по пути `/webhook` и требует `TELEGRAM_WEBHOOK_SECRET`.
 - Отвечайте только на `/start` из личного чата с ID из `OWNER_TELEGRAM_ID`.
 - Токен бота берётся из `TELEGRAM_BOT_TOKEN`.
-- Все три значения задаются только как Cloudflare secrets или локальные переменные в игнорируемом `.dev.vars`. Не коммитьте их и не выводите в логи.
+- Все три runtime-значения задаются как Cloudflare Worker secrets или локальные переменные в игнорируемом `.dev.vars`. Не коммитьте их и не выводите в логи.
+- Для ручной регистрации webhook workflow требует `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET` как GitHub Actions repository secrets. `OWNER_TELEGRAM_ID` в GitHub Actions не нужен.
+- Workflow не должен печатать токен, webhook-секрет или URL Telegram Bot API в логи.
 - Claim Telegram update по `update_id` должен быть атомарным и иметь истекающую processing lease. Успешно обработанный update повторно не выполняется.
 - Не обещайте exactly-once для Telegram API и D1: это не одна транзакция. Сохраняйте retry-путь и известное окно возможного повтора после сбоя.
 
