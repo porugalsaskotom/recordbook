@@ -33,7 +33,13 @@ Worker принимает Telegram webhook на пути `/webhook`. В личн
 - GitHub-репозиторий подключён к Workers Builds для автоматического развёртывания коммитов в `main`
 - Секреты Worker: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`
 
-Telegram webhook ещё нужно настроить после добавления секретов. Без них бот не начнёт обрабатывать `/start`.
+Перед проверкой добавьте в Cloudflare Worker secrets значения:
+- `TELEGRAM_BOT_TOKEN` - токен из BotFather
+- `TELEGRAM_WEBHOOK_SECRET` - случайная строка из букв, цифр, `_` и `-`; сохраните её, она понадобится при регистрации webhook
+- `OWNER_TELEGRAM_ID` - ваш числовой Telegram ID; его можно узнать у `@userinfobot`
+
+Затем из корня репозитория запустите `./scripts/set-webhook.ps1` в PowerShell. Скрипт запросит токен и webhook-секрет скрытым вводом и зарегистрирует webhook. Значения не сохраняются в файлы. Не отправляйте токен в чат и не коммитьте секреты.
+
 
 ## Локальная разработка
 
