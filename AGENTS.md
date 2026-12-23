@@ -42,6 +42,7 @@ Recordbook наследует применимые правила [Project Stand
 - `migrations/` - последовательные SQL-миграции D1
 - `wrangler.toml` - настройки Worker и привязка production D1
 - `.github/workflows/register-telegram-webhook.yml` - ручная регистрация Telegram webhook через GitHub Actions
+- `.github/workflows/apply-production-d1-migrations.yml` - ручное применение ожидающих production D1-миграций
 
 D1 хранит таблицу `telegram_updates`, таблицы `categories` и `objects`, а также singleton-таблицу `bot_state` для идентификатора основного сообщения, текущей категории и незавершённого ввода. Схема расширяется последовательными миграциями.
 
@@ -62,6 +63,8 @@ D1 хранит таблицу `telegram_updates`, таблицы `categories` �
 - Workers Builds подключён к GitHub-репозиторию и автоматически развёртывает коммиты `main` командой `npm run deploy`.
 - Не запускайте отдельный ручной production deploy в обычной разработке. Не включайте D1 production migrations в команду автоматического развёртывания.
 - Production-миграции выполняйте отдельно и только для согласованного изменения схемы.
+- Для применения production-миграций используйте GitHub Actions workflow `Apply production D1 migrations`; он запускается вручную и применяет только ещё не применённые миграции.
+- Workflow требует GitHub Actions secrets `CLOUDFLARE_API_TOKEN` (право редактирования D1) и `CLOUDFLARE_ACCOUNT_ID`. Не добавляйте значения этих секретов в репозиторий.
 - Не удаляйте и не пересоздавайте production D1 или данные в ходе обычных изменений.
 
 ## Начало задачи
