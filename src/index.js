@@ -1,17 +1,46 @@
-import { STARTED } from "./copy.js";
-
 const WEBHOOK_PATH = "/webhook";
 const OWNER_ID = "OWNER_TELEGRAM_ID";
 const UPDATE_LEASE_SECONDS = 300;
 const UPDATE_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+const MAX_NAME_LENGTH = 100;
 
 function response(status, body) {
   return new Response(body, { status });
 }
 
 function isStartCommand(text) {
-  const command = text.trim().split(/\s+/, 1)[0];
+  const command = text.trim().split(/\\s+/, 1)[0];
   return command === "/start" || command === "/start@recordbook_bujhm_bot";
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+async function telegram(token, method, payload) {
+  const result = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+
+  let body;
+  try {
+    body = await result.json();
+  } catch {
+    throw new Error("Telegram returned invalid JSON");
+  }
+
+  if (!result.ok || body.ok !== true) {
+    if (body.description === "Bad Request: message is not modified") return body;
+    throw new Error(body.description || "Telegram API request failed");
+  }
+
+  return body;
 }
 
 async function claimUpdate(db, updateId) {
@@ -56,17 +85,255 @@ async function releaseUpdate(db, updateId) {
   ).bind(updateId).run();
 }
 
-async function sendStartedMessage(token, chatId) {
-  const result = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text: STARTED })
+async function getState(db) {
+  return db.prepare("SELECT * FROM bot_state WHERE id = 1").first();
+}
+
+async function saveState(db, state) {
+  await db.prepare(
+    `INSERT INTO bot_state
+       (id, chat_id, message_id, current_category_id, pending_action, pending_target_id)
+     VALUES (1, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET
+       chat_id = excluded.chat_id,
+       message_id = excluded.message_id,
+       current_category_id = excluded.current_category_id,
+       pending_action = excluded.pending_action,
+       pending_target_id = excluded.pending_target_id`
+  ).bind(
+    String(state.chat_id),
+    state.message_id,
+    state.current_category_id ?? null,
+    state.pending_action ?? null,
+    state.pending_target_id ?? null
+  ).run();
+}
+
+async function editScreen(token, state, text, keyboard = []) {
+  await telegram(token, "editMessageText", {
+    chat_id: state.chat_id,
+    message_id: state.message_id,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard }
+  });
+}
+
+async function showRoot(token, state, db) {
+  state.current_category_id = null;
+  state.pending_action = null;
+  state.pending_target_id = null;
+  await saveState(db, state);
+  await renderCategory(token, state, db, null);
+}
+
+async function renderCategory(token, state, db, categoryId) {
+  let title = "recordbook";
+  if (categoryId !== null && categoryId !== undefined) {
+    const category = await db.prepare(
+      "SELECT id, name, parent_id FROM categories WHERE id = ?"
+    ).bind(categoryId).first();
+
+    if (!category) {
+      await showRoot(token, state, db);
+      return;
+    }
+
+    state.current_category_id = category.id;
+    title = category.name;
+  } else {
+    state.current_category_id = null;
+  }
+
+  state.pending_action = null;
+  state.pending_target_id = null;
+
+  const [categories, objects] = await Promise.all([
+    db.prepare(
+      "SELECT id, name FROM categories WHERE parent_id IS ? ORDER BY name COLLATE NOCASE, id"
+    ).bind(categoryId ?? null).all(),
+    db.prepare(
+      "SELECT id, name FROM objects WHERE category_id IS ? ORDER BY name COLLATE NOCASE, id"
+    ).bind(categoryId ?? null).all()
+  ]);
+
+  const entries = [
+    ...(categories.results || []).map(item => ({
+      id: item.id, name: item.name, type: "category"
+    })),
+    ...(objects.results || []).map(item => ({
+      id: item.id, name: item.name, type: "object"
+    }))
+  ];
+
+  entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
+
+  const lines = [`<b>${escapeHtml(title)}</b>`, ""];
+  if (entries.length === 0) {
+    lines.push("<i>пока здесь ничего нет</i>");
+  } else {
+    entries.forEach((item, index) => {
+      const icon = item.type === "category" ? "📁" : "▫️";
+      lines.push(`${icon} ${escapeHtml(item.name)}`);
+    });
+  }
+
+  const keyboard = entries.map(item => [{
+    text: `${item.type === "category" ? "📁" : "▫️"} ${item.name}`,
+    callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
+  }]);
+
+  keyboard.push([{ text: "➕ добавить", callback_data: "add" }]);
+  if (categoryId !== null && categoryId !== undefined) {
+    keyboard.push([{ text: "переименовать категорию", callback_data: `rename_c:${categoryId}` }]);
+    keyboard.push([{ text: "← назад", callback_data: "back" }]);
+  }
+
+  await saveState(db, state);
+  await editScreen(token, state, lines.join("\\n"), keyboard);
+}
+
+async function renderObject(token, state, db, objectId) {
+  const object = await db.prepare(
+    "SELECT id, name FROM objects WHERE id = ?"
+  ).bind(objectId).first();
+
+  if (!object) {
+    await renderCategory(token, state, db, state.current_category_id);
+    return;
+  }
+
+  await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`, [
+    [{ text: "переименовать объект", callback_data: `rename_o:${object.id}` }],
+    [{ text: "← назад", callback_data: "back" }]
+  ]);
+}
+
+async function showAddMenu(token, state) {
+  await editScreen(token, state, "что добавить?", [
+    [{ text: "категорию", callback_data: "add_c" }],
+    [{ text: "объект", callback_data: "add_o" }],
+    [{ text: "← назад", callback_data: "back" }]
+  ]);
+}
+
+async function beginInput(token, state, db, action, targetId = null) {
+  state.pending_action = action;
+  state.pending_target_id = targetId;
+  await saveState(db, state);
+
+  const prompt = action === "rename_category" || action === "rename_object"
+    ? "введи новое название"
+    : action === "add_category"
+      ? "введи название категории"
+      : "введи название объекта";
+
+  await editScreen(token, state, prompt, [
+    [{ text: "отмена", callback_data: "cancel" }]
+  ]);
+}
+
+async function handleCallback(token, db, callback) {
+  const data = callback.data || "";
+  const state = await getState(db);
+
+  if (!state || String(callback.message?.chat?.id) !== String(state.chat_id) ||
+      callback.message?.message_id !== state.message_id) {
+    await telegram(token, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "экран уже устарел"
+    });
+    return;
+  }
+
+  await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
+
+  if (data === "add") return showAddMenu(token, state);
+  if (data === "back") return renderCategory(token, state, db, state.current_category_id);
+  if (data === "cancel") return renderCategory(token, state, db, state.current_category_id);
+
+  if (data === "add_c") return beginInput(token, state, db, "add_category");
+  if (data === "add_o") return beginInput(token, state, db, "add_object");
+
+  const [action, rawId] = data.split(":");
+  const id = Number(rawId);
+  if (!Number.isSafeInteger(id) || id <= 0) return;
+
+  if (action === "open_c") return renderCategory(token, state, db, id);
+  if (action === "open_o") return renderObject(token, state, db, id);
+  if (action === "rename_c") return beginInput(token, state, db, "rename_category", id);
+  if (action === "rename_o") return beginInput(token, state, db, "rename_object", id);
+}
+
+async function startBot(token, db, chatId) {
+  const state = await getState(db);
+
+  if (state) {
+    state.chat_id = String(chatId);
+    state.current_category_id = null;
+    state.pending_action = null;
+    state.pending_target_id = null;
+    await saveState(db, state);
+    await renderCategory(token, state, db, null);
+    return;
+  }
+
+  const sent = await telegram(token, "sendMessage", {
+    chat_id: chatId,
+    text: "recordbook\\n\\n<i>пока здесь ничего нет</i>",
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [[{ text: "➕ добавить", callback_data: "add" }]]
+    }
   });
 
-  if (!result.ok) return false;
+  await saveState(db, {
+    chat_id: String(chatId),
+    message_id: sent.result.message_id,
+    current_category_id: null,
+    pending_action: null,
+    pending_target_id: null
+  });
+}
 
-  const body = await result.json();
-  return body.ok === true;
+async function handleText(token, db, message) {
+  const state = await getState(db);
+  if (!state || !state.pending_action || String(message.chat.id) !== String(state.chat_id)) {
+    return;
+  }
+
+  const name = message.text.trim();
+  if (!name || name.length > MAX_NAME_LENGTH) {
+    await editScreen(token, state, "название должно содержать от 1 до 100 символов", [
+      [{ text: "отмена", callback_data: "cancel" }]
+    ]);
+    return;
+  }
+
+  const action = state.pending_action;
+  const targetId = state.pending_target_id;
+  const parentId = state.current_category_id ?? null;
+
+  if (action === "add_category") {
+    await db.prepare(
+      "INSERT INTO categories (name, parent_id) VALUES (?, ?)"
+    ).bind(name, parentId).run();
+  } else if (action === "add_object") {
+    await db.prepare(
+      "INSERT INTO objects (name, category_id) VALUES (?, ?)"
+    ).bind(name, parentId).run();
+  } else if (action === "rename_category") {
+    await db.prepare("UPDATE categories SET name = ? WHERE id = ?")
+      .bind(name, targetId).run();
+  } else if (action === "rename_object") {
+    await db.prepare("UPDATE objects SET name = ? WHERE id = ?")
+      .bind(name, targetId).run();
+  }
+
+  state.pending_action = null;
+  state.pending_target_id = null;
+  await saveState(db, state);
+  await renderCategory(token, state, db, state.current_category_id);
 }
 
 export default {
@@ -92,16 +359,15 @@ export default {
     }
 
     const message = update.message;
+    const callback = update.callback_query;
+    const actorId = callback?.from?.id ?? message?.from?.id;
+    const chat = callback?.message?.chat ?? message?.chat;
     if (
-      message?.chat?.type !== "private" ||
-      !Number.isSafeInteger(message?.from?.id) ||
-      typeof message.text !== "string" ||
-      !isStartCommand(message.text)
+      chat?.type !== "private" ||
+      !Number.isSafeInteger(actorId) ||
+      !env[OWNER_ID] ||
+      String(actorId) !== String(env[OWNER_ID])
     ) {
-      return response(200, "ok");
-    }
-
-    if (!env[OWNER_ID] || String(message.from.id) !== String(env[OWNER_ID])) {
       return response(200, "ok");
     }
 
@@ -117,26 +383,26 @@ export default {
     if (claim === "processed") return response(200, "ok");
     if (claim !== "claimed") return response(503, "update is processing");
 
-    let sent = false;
     try {
-      sent = await sendStartedMessage(env.TELEGRAM_BOT_TOKEN, message.chat.id);
-      if (!sent) {
-        await releaseUpdate(env.DB, update.update_id);
-        return response(502, "Telegram API unavailable");
+      if (callback) {
+        await handleCallback(env.TELEGRAM_BOT_TOKEN, env.DB, callback);
+      } else if (typeof message?.text === "string") {
+        if (isStartCommand(message.text)) {
+          await startBot(env.TELEGRAM_BOT_TOKEN, env.DB, message.chat.id);
+        } else {
+          await handleText(env.TELEGRAM_BOT_TOKEN, env.DB, message);
+        }
       }
 
       if (!await completeUpdate(env.DB, update.update_id)) {
         return response(503, "could not complete update");
       }
-
       return response(200, "ok");
     } catch {
-      if (!sent) {
-        try {
-          await releaseUpdate(env.DB, update.update_id);
-        } catch {
-          // The expiring claim remains available for recovery.
-        }
+      try {
+        await releaseUpdate(env.DB, update.update_id);
+      } catch {
+        // The expiring claim remains available for recovery.
       }
       return response(503, "temporary processing failure");
     }
