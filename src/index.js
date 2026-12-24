@@ -138,7 +138,7 @@ async function ensureActionsMessage(token, state, db) {
 }
 
 async function editActions(token, state, keyboard = []) {
-  await editMessage(token, state, state.actions_message_id, "\u2063", keyboard);
+  await editMessage(token, state, state.actions_message_id, `<b>${COPY.actions}</b>`, keyboard);
 }
 
 async function showRoot(token, state, db) {
