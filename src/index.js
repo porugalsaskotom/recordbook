@@ -627,10 +627,37 @@ export default {
       }
       return response(200, "ok");
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.stack || error.message : String(error);
       console.error("Failed to process Telegram update", {
         update_id: update.update_id,
-        error: error instanceof Error ? error.stack || error.message : String(error)
+        update_type: callback ? "callback_query" : message ? "message" : "other",
+        callback_data: typeof callback?.data === "string" ? callback.data : null,
+        error: errorMessage
       });
+      try {
+        await env.DB.prepare(
+          `INSERT INTO webhook_errors (update_id, update_type, callback_data, error_message)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT (update_id) DO UPDATE SET
+             update_type = excluded.update_type,
+             callback_data = excluded.callback_data,
+             error_message = excluded.error_message,
+             created_at = unixepoch()`
+        ).bind(
+          update.update_id,
+          callback ? "callback_query" : message ? "message" : "other",
+          typeof callback?.data === "string" ? callback.data.slice(0, 128) : null,
+          String(errorMessage).slice(0, 4000)
+        ).run();
+        await env.DB.prepare(
+          "DELETE FROM webhook_errors WHERE created_at < unixepoch() - ?"
+        ).bind(30 * 24 * 60 * 60).run();
+      } catch (logError) {
+        console.error("Failed to persist webhook error", {
+          update_id: update.update_id,
+          error: logError instanceof Error ? logError.message : String(logError)
+        });
+      }
       try {
         await releaseUpdate(env.DB, update.update_id);
       } catch {
