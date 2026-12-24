@@ -94,31 +94,51 @@ async function getState(db) {
 async function saveState(db, state) {
   await db.prepare(
     `INSERT INTO bot_state
-       (id, chat_id, message_id, current_category_id, pending_action, pending_target_id)
-     VALUES (1, ?, ?, ?, ?, ?)
+       (id, chat_id, message_id, actions_message_id, current_category_id, pending_action, pending_target_id)
+     VALUES (1, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET
        chat_id = excluded.chat_id,
        message_id = excluded.message_id,
+       actions_message_id = excluded.actions_message_id,
        current_category_id = excluded.current_category_id,
        pending_action = excluded.pending_action,
        pending_target_id = excluded.pending_target_id`
   ).bind(
     String(state.chat_id),
     state.message_id,
+    state.actions_message_id ?? null,
     state.current_category_id ?? null,
     state.pending_action ?? null,
     state.pending_target_id ?? null
   ).run();
 }
 
-async function editScreen(token, state, text, keyboard = []) {
+async function editMessage(token, state, messageId, text, keyboard = []) {
   await telegram(token, "editMessageText", {
     chat_id: state.chat_id,
-    message_id: state.message_id,
+    message_id: messageId,
     text,
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: keyboard }
   });
+}
+
+async function editScreen(token, state, text, keyboard = []) {
+  return editMessage(token, state, state.message_id, text, keyboard);
+}
+
+async function ensureActionsMessage(token, state, db) {
+  if (state.actions_message_id) return;
+  const sent = await telegram(token, "sendMessage", {
+    chat_id: state.chat_id,
+    text: "\u2063"
+  });
+  state.actions_message_id = sent.result.message_id;
+  await saveState(db, state);
+}
+
+async function editActions(token, state, keyboard = []) {
+  await editMessage(token, state, state.actions_message_id, "\u2063", keyboard);
 }
 
 async function showRoot(token, state, db) {
@@ -135,12 +155,10 @@ async function renderCategory(token, state, db, categoryId) {
     const category = await db.prepare(
       "SELECT id, name, parent_id FROM categories WHERE id = ?"
     ).bind(categoryId).first();
-
     if (!category) {
       await showRoot(token, state, db);
       return;
     }
-
     state.current_category_id = category.id;
     title = category.name;
   } else {
@@ -160,48 +178,43 @@ async function renderCategory(token, state, db, categoryId) {
   ]);
 
   const entries = [
-    ...(categories.results || []).map(item => ({
-      id: item.id, name: item.name, type: "category"
-    })),
-    ...(objects.results || []).map(item => ({
-      id: item.id, name: item.name, type: "object"
-    }))
+    ...(categories.results || []).map(item => ({ id: item.id, name: item.name, type: "category" })),
+    ...(objects.results || []).map(item => ({ id: item.id, name: item.name, type: "object" }))
   ];
-
   entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
 
-  const lines = [`<b>${escapeHtml(title)}</b>`];
-  if (entries.length === 0) {
-    lines.push("", `<i>${COPY.empty}</i>`);
-  }
-
-  const keyboard = entries.map(item => [{
+  const contentKeyboard = entries.map(item => [{
     text: `${item.type === "category" ? "📁" : "▫️"} ${item.name.length > 58 ? item.name.slice(0, 57) + "…" : item.name}`,
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
-  keyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
-  keyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
+  const actionsKeyboard = [
+    [{ text: COPY.addCategory, callback_data: "add_c" }],
+    [{ text: COPY.addObject, callback_data: "add_o" }]
+  ];
   if (categoryId !== null && categoryId !== undefined) {
-    keyboard.push([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
-    keyboard.push([{ text: COPY.back, callback_data: "up" }]);
+    actionsKeyboard.push([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
+    actionsKeyboard.push([{ text: COPY.back, callback_data: "up" }]);
   }
 
+  await ensureActionsMessage(token, state, db);
   await saveState(db, state);
-  await editScreen(token, state, lines.join("\n"), keyboard);
+  await editScreen(token, state, `<b>${escapeHtml(title)}</b>`, contentKeyboard);
+  await editActions(token, state, actionsKeyboard);
 }
 
 async function renderObject(token, state, db, objectId) {
   const object = await db.prepare(
     "SELECT id, name FROM objects WHERE id = ?"
   ).bind(objectId).first();
-
   if (!object) {
     await renderCategory(token, state, db, state.current_category_id);
     return;
   }
 
-  await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`, [
+  await ensureActionsMessage(token, state, db);
+  await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`);
+  await editActions(token, state, [
     [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
     [{ text: COPY.back, callback_data: "list" }]
   ]);
@@ -211,16 +224,15 @@ async function beginInput(token, state, db, action, targetId = null) {
   state.pending_action = action;
   state.pending_target_id = targetId;
   await saveState(db, state);
-
   const prompt = action === "rename_category" || action === "rename_object"
     ? COPY.promptRename
     : action === "add_category"
       ? COPY.promptAddCategory
       : COPY.promptAddObject;
 
-  await editScreen(token, state, prompt, [
-    [{ text: COPY.back, callback_data: "cancel" }]
-  ]);
+  await ensureActionsMessage(token, state, db);
+  await editScreen(token, state, prompt);
+  await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]]);
 }
 
 async function handleCallback(token, db, callback) {
@@ -228,7 +240,7 @@ async function handleCallback(token, db, callback) {
   const state = await getState(db);
 
   if (!state || String(callback.message?.chat?.id) !== String(state.chat_id) ||
-      callback.message?.message_id !== state.message_id) {
+      ![state.message_id, state.actions_message_id].includes(callback.message?.message_id)) {
     await telegram(token, "answerCallbackQuery", {
       callback_query_id: callback.id,
       text: COPY.staleScreen
@@ -262,36 +274,33 @@ async function handleCallback(token, db, callback) {
 
 async function startBot(token, db, chatId) {
   const state = await getState(db);
-
   if (state) {
     state.chat_id = String(chatId);
     state.current_category_id = null;
     state.pending_action = null;
     state.pending_target_id = null;
     await saveState(db, state);
+    await ensureActionsMessage(token, state, db);
     await renderCategory(token, state, db, null);
     return;
   }
 
   const sent = await telegram(token, "sendMessage", {
     chat_id: chatId,
-    text: `${COPY.title}\n\n<i>${COPY.empty}</i>`,
-    parse_mode: "HTML",
-    reply_markup: {
-      inline_keyboard: [
-        [{ text: COPY.addCategory, callback_data: "add_c" }],
-        [{ text: COPY.addObject, callback_data: "add_o" }]
-      ]
-    }
+    text: `<b>${COPY.title}</b>`,
+    parse_mode: "HTML"
   });
-
-  await saveState(db, {
+  const newState = {
     chat_id: String(chatId),
     message_id: sent.result.message_id,
+    actions_message_id: null,
     current_category_id: null,
     pending_action: null,
     pending_target_id: null
-  });
+  };
+  await saveState(db, newState);
+  await ensureActionsMessage(token, newState, db);
+  await renderCategory(token, newState, db, null);
 }
 
 async function handleText(token, db, message) {
