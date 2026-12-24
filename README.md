@@ -34,7 +34,7 @@ Worker принимает Telegram webhook на пути `/webhook`. В личн
 
 - Worker: `recordbook-bot`
 - Production D1: `recordbook-db`
-- GitHub-репозиторий подключён к Workers Builds для автоматического развёртывания коммитов в `main`
+- Cloudflare Workers Builds автоматически развёртывает коммиты из ветки `main` в production Worker
 - Секреты Worker: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`
 
 Перед проверкой добавьте в Cloudflare Worker secrets значения:
