@@ -41,7 +41,6 @@ Recordbook наследует применимые правила [Project Stand
 - `src/copy.js` - тексты пользовательского интерфейса
 - `migrations/` - последовательные SQL-миграции D1
 - `wrangler.toml` - настройки Worker и привязка production D1
-- `.github/workflows/register-telegram-webhook.yml` - ручная регистрация Telegram webhook через GitHub Actions
 - `.github/workflows/apply-production-d1-migrations.yml` - ручное применение ожидающих production D1-миграций
 
 D1 хранит таблицу `telegram_updates`, таблицы `categories` и `objects`, а также singleton-таблицу `bot_state` для идентификатора основного сообщения, текущей категории и незавершённого ввода. Схема расширяется последовательными миграциями.
@@ -52,7 +51,7 @@ D1 хранит таблицу `telegram_updates`, таблицы `categories` �
 - Обрабатывайте только сообщения и callback queries из личного чата с ID из `OWNER_TELEGRAM_ID`.
 - Токен бота берётся из `TELEGRAM_BOT_TOKEN`.
 - Все три runtime-значения задаются как Cloudflare Worker secrets или локальные переменные в игнорируемом `.dev.vars`. Не коммитьте их и не выводите в логи.
-- Для ручной регистрации webhook workflow требует `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET` как GitHub Actions repository secrets. `OWNER_TELEGRAM_ID` в GitHub Actions не нужен.
+- Webhook регистрируется отдельно при первоначальной настройке или изменении URL, секрета либо набора update types; не регистрируйте его при каждом деплое.
 - Workflow не должен печатать токен, webhook-секрет или URL Telegram Bot API в логи.
 - Claim Telegram update по `update_id` должен быть атомарным и иметь истекающую processing lease. Успешно обработанный update повторно не выполняется.
 - Не обещайте exactly-once для Telegram API и D1: это не одна транзакция. Сохраняйте retry-путь и известное окно возможного повтора после сбоя.
@@ -60,11 +59,9 @@ D1 хранит таблицу `telegram_updates`, таблицы `categories` �
 ## Cloudflare и Git
 
 - Production Worker и D1: `recordbook-bot` и `recordbook-db`.
-- Workers Builds подключён к GitHub-репозиторию и автоматически развёртывает коммиты `main` командой `npm run deploy`.
-- Не запускайте отдельный ручной production deploy в обычной разработке. Не включайте D1 production migrations в команду автоматического развёртывания.
-- Production-миграции выполняйте отдельно и только для согласованного изменения схемы.
-- Для применения production-миграций используйте GitHub Actions workflow `Apply production D1 migrations`; он запускается вручную и применяет только ещё не применённые миграции.
-- Workflow требует GitHub Actions secrets `CLOUDFLARE_API_TOKEN` (право редактирования D1) и `CLOUDFLARE_ACCOUNT_ID`. Не добавляйте значения этих секретов в репозиторий.
+- Recordbook использует стандартную инфраструктуру [Telegram-ботов на Cloudflare Workers](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bot-cloudflare.md). Подробная настройка GitHub, Cloudflare Builds, секретов, webhook и миграций описана в [руководстве Project Standards](https://github.com/porugalsaskotom/project-standards/blob/main/project-setup/telegram-bot-cloudflare-setup.md).
+- Workers Builds автоматически развёртывает коммиты `main` командой `npm run deploy`. Не создавайте отдельный deploy workflow и не запускайте ручной deploy при обычной разработке.
+- Production D1 migrations выполняются отдельно от деплоя через единственный ручной workflow `Apply production D1 migrations`. Он использует GitHub secrets `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`; токен имеет только Account → D1 → Edit.
 - Не удаляйте и не пересоздавайте production D1 или данные в ходе обычных изменений.
 
 ## Начало задачи
