@@ -185,7 +185,8 @@ async function renderCategory(token, state, db, categoryId) {
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
-  keyboard.push([{ text: COPY.add, callback_data: "add" }]);
+  keyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
+  keyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
   if (categoryId !== null && categoryId !== undefined) {
     keyboard.push([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
     keyboard.push([{ text: COPY.back, callback_data: "up" }]);
@@ -211,14 +212,6 @@ async function renderObject(token, state, db, objectId) {
   ]);
 }
 
-async function showAddMenu(token, state) {
-  await editScreen(token, state, COPY.chooseAdd, [
-    [{ text: COPY.category, callback_data: "add_c" }],
-    [{ text: COPY.object, callback_data: "add_o" }],
-    [{ text: COPY.back, callback_data: "list" }]
-  ]);
-}
-
 async function beginInput(token, state, db, action, targetId = null) {
   state.pending_action = action;
   state.pending_target_id = targetId;
@@ -231,7 +224,7 @@ async function beginInput(token, state, db, action, targetId = null) {
       : COPY.promptAddObject;
 
   await editScreen(token, state, prompt, [
-    [{ text: COPY.cancel, callback_data: "cancel" }]
+    [{ text: COPY.back, callback_data: "cancel" }]
   ]);
 }
 
@@ -250,7 +243,6 @@ async function handleCallback(token, db, callback) {
 
   await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
 
-  if (data === "add") return showAddMenu(token, state);
   if (data === "list") return renderCategory(token, state, db, state.current_category_id);
   if (data === "up") {
     const current = state.current_category_id === null
@@ -313,7 +305,7 @@ async function handleText(token, db, message) {
   const name = message.text.trim();
   if (!name || name.length > MAX_NAME_LENGTH) {
     await editScreen(token, state, "название должно содержать от 1 до 100 символов", [
-      [{ text: COPY.cancel, callback_data: "cancel" }]
+      [{ text: COPY.back, callback_data: "cancel" }]
     ]);
     return;
   }
