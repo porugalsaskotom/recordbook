@@ -213,17 +213,19 @@ async function getNavigationTargets(db, categoryId, includeCurrent = false) {
 
 async function renderCategory(token, state, db, categoryId) {
   let title = COPY.title;
+  let categoryType = "mixed";
   const isRoot = categoryId === null || categoryId === undefined;
 
   if (!isRoot) {
     const category = await db.prepare(
-      "SELECT id, name, parent_id FROM categories WHERE id = ?"
+      "SELECT id, name, parent_id, category_type FROM categories WHERE id = ?"
     ).bind(categoryId).first();
     if (!category) {
       await showRoot(token, state, db);
       return;
     }
     state.current_category_id = category.id;
+    categoryType = category.category_type || "mixed";
     const total = await db.prepare(
       "WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id = ? UNION ALL SELECT child.id FROM categories child JOIN tree ON child.parent_id = tree.id) SELECT COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id"
     ).bind(category.id).first();
@@ -274,8 +276,12 @@ async function renderCategory(token, state, db, categoryId) {
   }
 
   const screenText = `<b>${escapeHtml(title)}</b>`;
-  contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
-  contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
+  if (categoryType === "categories" || categoryType === "mixed") {
+    contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
+  }
+  if (categoryType === "objects" || categoryType === "mixed") {
+    contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
+  }
 
   const navigation = await getNavigationTargets(db, categoryId);
   const navigationKeyboard = navigation.map(target => [{
@@ -321,6 +327,28 @@ async function renderObject(token, state, db, objectId) {
     [{ text: COPY.delete, callback_data: `delete_o:${object.id}` }],
     ...navigationKeyboard
   ]);
+}
+
+async function beginCategoryType(token, state, db) {
+  if (state.current_category_id !== null && state.current_category_id !== undefined) {
+    const parent = await db.prepare(
+      "SELECT category_type FROM categories WHERE id = ?"
+    ).bind(state.current_category_id).first();
+    if (!parent || (parent.category_type !== "categories" && parent.category_type !== "mixed")) {
+      return renderCategory(token, state, db, state.current_category_id);
+    }
+  }
+
+  state.pending_action = "choose_category_type";
+  state.pending_target_id = null;
+  await saveState(db, state);
+  await ensureActionsMessage(token, state, db);
+  await editActions(token, state, [
+    [{ text: COPY.categoryTypeCategories, callback_data: "cat_type:categories" }],
+    [{ text: COPY.categoryTypeObjects, callback_data: "cat_type:objects" }],
+    [{ text: COPY.categoryTypeMixed, callback_data: "cat_type:mixed" }],
+    [{ text: COPY.back, callback_data: "cancel" }]
+  ], COPY.promptCategoryType);
 }
 
 async function beginInput(token, state, db, action, targetId = null) {
@@ -404,9 +432,24 @@ async function handleCallback(token, db, callback) {
     return renderCategory(token, state, db, state.current_category_id);
   }
 
-  if (data === "add_c") return beginInput(token, state, db, "add_category");
+  if (data === "add_c") return beginCategoryType(token, state, db);
+  if (data.startsWith("cat_type:")) {
+    const categoryType = data.slice("cat_type:".length);
+    if (!["categories", "objects", "mixed"].includes(categoryType)) return;
+    state.pending_action = `add_category:${categoryType}`;
+    state.pending_target_id = null;
+    await saveState(db, state);
+    await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.promptAddCategory);
+    return;
+  }
   if (data === "add_o") {
     if (state.current_category_id === null || state.current_category_id === undefined) return renderCategory(token, state, db, null);
+    const parent = await db.prepare(
+      "SELECT category_type FROM categories WHERE id = ?"
+    ).bind(state.current_category_id).first();
+    if (!parent || (parent.category_type !== "objects" && parent.category_type !== "mixed")) {
+      return renderCategory(token, state, db, state.current_category_id);
+    }
     return beginInput(token, state, db, "add_object");
   }
 
@@ -536,11 +579,36 @@ async function handleText(token, db, message) {
   }
   const parentId = state.current_category_id ?? null;
 
-  if (action === "add_category") {
+  if (action.startsWith("add_category:")) {
+    const categoryType = action.slice("add_category:".length);
+    if (!["categories", "objects", "mixed"].includes(categoryType)) {
+      state.pending_action = null;
+      state.pending_target_id = null;
+      await saveState(db, state);
+      return renderCategory(token, state, db, state.current_category_id);
+    }
+    if (parentId !== null) {
+      const parent = await db.prepare(
+        "SELECT category_type FROM categories WHERE id = ?"
+      ).bind(parentId).first();
+      if (!parent || (parent.category_type !== "categories" && parent.category_type !== "mixed")) {
+        state.pending_action = null;
+        state.pending_target_id = null;
+        await saveState(db, state);
+        return renderCategory(token, state, db, state.current_category_id);
+      }
+    }
     await db.prepare(
-      "INSERT INTO categories (name, parent_id) VALUES (?, ?)"
-    ).bind(name, parentId).run();
+      "INSERT INTO categories (name, parent_id, category_type) VALUES (?, ?, ?)"
+    ).bind(name, parentId, categoryType).run();
   } else if (action === "add_object") {
+    if (parentId === null) return renderCategory(token, state, db, null);
+    const parent = await db.prepare(
+      "SELECT category_type FROM categories WHERE id = ?"
+    ).bind(parentId).first();
+    if (!parent || (parent.category_type !== "objects" && parent.category_type !== "mixed")) {
+      return renderCategory(token, state, db, parentId);
+    }
     const created = await db.prepare(
       "INSERT INTO objects (name, category_id) VALUES (?, ?) RETURNING id"
     ).bind(name, parentId).first();
