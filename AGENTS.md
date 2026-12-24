@@ -12,6 +12,7 @@ Recordbook наследует применимые правила [Project Stand
 - [Автономный режим](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/autonomous-mode.md) - когда пользователь поручил продолжающуюся работу.
 - [Архитектура и данные](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/architecture.md) - границы модулей, расширение и совместимость данных.
 - [Telegram-боты](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bots.md) - Telegram updates, callback-кнопки и многошаговые сценарии.
+- [Стиль Telegram-кнопок](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bot-interface.md) - короткие подписи, символы действий и навигация.
 - [Cloudflare Workers](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/cloudflare-workers.md) - настройки Workers, D1 и развёртывания.
 - [Работа с текстами интерфейса](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/workflow/interface-copy.md) - источник и проверка текста бота.
 - [Типографика](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/principles/typography.md) и [контекстный минимализм](https://github.com/porugalsaskotom/project-standards/blob/main/writing-rules/principles/interface-minimalism.md) - при создании или изменении пользовательского текста.
