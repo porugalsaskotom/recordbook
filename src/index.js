@@ -16,6 +16,48 @@ function isStartCommand(text) {
   return command === "/start" || command === "/start@recordbook_bujhm_bot";
 }
 
+function isDiagnosticsCommand(text) {
+  const command = text.trim().split(/\s+/, 1)[0];
+  return command === "/diagnostics" || command === "/diagnostics@recordbook_bujhm_bot";
+}
+
+async function sendWebhookDiagnostics(token, chatId) {
+  try {
+    const info = (await telegram(token, "getWebhookInfo", {})).result;
+    const webhookUrl = info.url
+      ? (() => {
+          try {
+            const parsed = new URL(info.url);
+            return parsed.origin + parsed.pathname;
+          } catch {
+            return "установлен (адрес не удалось разобрать)";
+          }
+        })()
+      : "не установлен";
+    const lines = [
+      "<b>диагностика webhook</b>",
+      "адрес: " + escapeHtml(webhookUrl),
+      "ожидают обработки: " + Number(info.pending_update_count || 0),
+      "последняя ошибка: " + (info.last_error_message ? escapeHtml(info.last_error_message) : "нет"),
+      "время последней ошибки: " + (info.last_error_date ? new Date(info.last_error_date * 1000).toISOString() : "нет"),
+      "ip: " + (info.ip_address ? escapeHtml(info.ip_address) : "не указан"),
+      "максимум соединений: " + (info.max_connections ?? "не указано"),
+      "типы обновлений: " + escapeHtml((info.allowed_updates || []).join(", ") || "по умолчанию")
+    ];
+    await telegram(token, "sendMessage", {
+      chat_id: chatId,
+      text: lines.join("\\n"),
+      parse_mode: "HTML"
+    });
+  } catch (error) {
+    await telegram(token, "sendMessage", {
+      chat_id: chatId,
+      text: "Не удалось получить статус webhook: " + escapeHtml(error instanceof Error ? error.message : String(error)),
+      parse_mode: "HTML"
+    });
+  }
+}
+
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -573,6 +615,8 @@ export default {
       } else if (typeof message?.text === "string") {
         if (isStartCommand(message.text)) {
           await startBot(env.TELEGRAM_BOT_TOKEN, env.DB, message.chat.id);
+        } else if (isDiagnosticsCommand(message.text)) {
+          await sendWebhookDiagnostics(env.TELEGRAM_BOT_TOKEN, message.chat.id);
         } else {
           await handleText(env.TELEGRAM_BOT_TOKEN, env.DB, message);
         }
