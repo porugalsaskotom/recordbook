@@ -16,7 +16,7 @@ try {
         throw "Both values are required."
     }
 
-    $body = @{ url = $webhookUrl; secret_token = $webhookSecret; allowed_updates = @("message") } | ConvertTo-Json -Compress
+    $body = @{ url = $webhookUrl; secret_token = $webhookSecret; allowed_updates = @("message", "callback_query") } | ConvertTo-Json -Compress
     try {
         $result = Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$token/setWebhook" -ContentType "application/json" -Body $body
     } catch {
