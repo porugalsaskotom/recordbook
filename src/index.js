@@ -152,7 +152,9 @@ async function showRoot(token, state, db) {
 
 async function renderCategory(token, state, db, categoryId) {
   let title = COPY.title;
-  if (categoryId !== null && categoryId !== undefined) {
+  const isRoot = categoryId === null || categoryId === undefined;
+
+  if (!isRoot) {
     const category = await db.prepare(
       "SELECT id, name, parent_id FROM categories WHERE id = ?"
     ).bind(categoryId).first();
@@ -161,7 +163,9 @@ async function renderCategory(token, state, db, categoryId) {
       return;
     }
     state.current_category_id = category.id;
-    const total = await db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id = ? UNION ALL SELECT child.id FROM categories child JOIN tree ON child.parent_id = tree.id) SELECT COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id").bind(category.id).first();
+    const total = await db.prepare(
+      "WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id = ? UNION ALL SELECT child.id FROM categories child JOIN tree ON child.parent_id = tree.id) SELECT COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id"
+    ).bind(category.id).first();
     title = category.name + (total.quantity > 0 ? " · " + total.quantity : "");
   } else {
     state.current_category_id = null;
@@ -186,19 +190,36 @@ async function renderCategory(token, state, db, categoryId) {
   entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
 
   const contentKeyboard = entries.map(item => [{
-    text: `${item.type === "category" ? "📁 " : ""}${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 && (item.type === "category" || item.quantity > 1) ? " · " + item.quantity : ""}`, 
+    text: `${item.type === "category" ? "📁 " : ""}${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 && (item.type === "category" || item.quantity > 1) ? " · " + item.quantity : ""}`,
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
-  const actionsKeyboard = [
-    [{ text: COPY.addCategory, callback_data: "add_c" }]
-  ];
-  if (categoryId !== null && categoryId !== undefined) {
-    actionsKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
-    actionsKeyboard.unshift([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
-    actionsKeyboard.splice(1, 0, [{ text: COPY.delete, callback_data: `delete_c:${categoryId}` }]);
-    actionsKeyboard.push([{ text: COPY.back, callback_data: "up" }]);
+  if (isRoot) {
+    contentKeyboard.push([{ text: COPY.add, callback_data: "add_c" }]);
+    if (state.actions_message_id) {
+      try {
+        await telegram(token, "deleteMessage", {
+          chat_id: state.chat_id,
+          message_id: state.actions_message_id
+        });
+      } catch {
+        // A stale actions message must not block the root screen.
+      }
+      state.actions_message_id = null;
+    }
+    await saveState(db, state);
+    await editScreen(token, state, `<b>${escapeHtml(title)}</b>`, contentKeyboard);
+    return;
   }
+
+  contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
+  contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
+
+  const actionsKeyboard = [
+    [{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }],
+    [{ text: COPY.delete, callback_data: `delete_c:${categoryId}` }],
+    [{ text: COPY.back, callback_data: "up" }]
+  ];
 
   await ensureActionsMessage(token, state, db);
   await saveState(db, state);
@@ -501,7 +522,11 @@ export default {
         return response(503, "could not complete update");
       }
       return response(200, "ok");
-    } catch {
+    } catch (error) {
+      console.error("Failed to process Telegram update", {
+        update_id: update.update_id,
+        error: error instanceof Error ? error.stack || error.message : String(error)
+      });
       try {
         await releaseUpdate(env.DB, update.update_id);
       } catch {
