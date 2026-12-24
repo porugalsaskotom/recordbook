@@ -430,7 +430,7 @@ async function handleText(token, db, message) {
 
   if (action === "add_quantity" || action === "set_initial_quantity") {
     const amount = Number(input);
-    if (!/^\\d+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
+    if (!/^\d+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
       await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
       return;
     }
