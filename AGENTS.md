@@ -50,7 +50,7 @@ D1 хранит таблицу `telegram_updates`, таблицы `categories` �
 - Webhook доступен только методом POST по пути `/webhook` и требует `TELEGRAM_WEBHOOK_SECRET`.
 - Обрабатывайте только сообщения и callback queries из личного чата с ID из `OWNER_TELEGRAM_ID`.
 - Токен бота берётся из `TELEGRAM_BOT_TOKEN`.
-- Все три runtime-значения задаются как Cloudflare Worker secrets или локальные переменные в игнорируемом `.dev.vars`. Не коммитьте их и не выводите в логи.
+- `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET` задаются как Cloudflare Worker secrets; `OWNER_TELEGRAM_ID` - как Cloudflare Worker variable. Для локальной разработки значения можно задать в игнорируемом `.dev.vars`. Не коммитьте их и не выводите секреты в логи.
 - Webhook регистрируется отдельно при первоначальной настройке или изменении URL, секрета либо набора update types; не регистрируйте его при каждом деплое.
 - Workflow не должен печатать токен, webhook-секрет или URL Telegram Bot API в логи.
 - Claim Telegram update по `update_id` должен быть атомарным и иметь истекающую processing lease. Успешно обработанный update повторно не выполняется.
