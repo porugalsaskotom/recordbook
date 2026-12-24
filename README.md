@@ -30,43 +30,23 @@ Worker принимает Telegram webhook на пути `/webhook`. В личн
 
 Не отправляйте Telegram-токен в чат и не добавляйте его в GitHub.
 
-## Cloudflare
+## Инфраструктура и настройка
 
-- Worker: `recordbook-bot`
-- Production D1: `recordbook-db`
-- Cloudflare Workers Builds автоматически развёртывает коммиты из ветки `main` в production Worker
-- Секреты Worker: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`
+Recordbook использует стандартную инфраструктуру Telegram-ботов из [Project Standards](https://github.com/porugalsaskotom/project-standards):
+- GitHub `main` → Cloudflare Workers Builds → автоматический production deploy
+- Telegram webhook → Cloudflare Worker
+- Cloudflare D1 для хранения данных
+- отдельный ручной GitHub Actions workflow только для production D1 migrations
 
-Перед проверкой добавьте в Cloudflare Worker secrets значения:
-- `TELEGRAM_BOT_TOKEN` - токен из BotFather
-- `TELEGRAM_WEBHOOK_SECRET` - случайная строка из букв, цифр, `_` и `-`; сохраните её, она понадобится при регистрации webhook
-- `OWNER_TELEGRAM_ID` - ваш числовой Telegram ID; его можно узнать у `@userinfobot`
+Worker: `recordbook-bot`  
+Production D1: `recordbook-db`
 
-Для регистрации webhook без локальной копии репозитория используйте GitHub Actions:
+Runtime-конфигурация Worker:
+- `TELEGRAM_BOT_TOKEN` - Cloudflare Secret
+- `TELEGRAM_WEBHOOK_SECRET` - Cloudflare Secret
+- `OWNER_TELEGRAM_ID` - Cloudflare Variable
 
-1. Откройте [секреты Actions](https://github.com/porugalsaskotom/recordbook/settings/secrets/actions) и нажмите **New repository secret**.
-2. Добавьте `TELEGRAM_BOT_TOKEN` со значением токена BotFather и `TELEGRAM_WEBHOOK_SECRET` с тем же значением, которое сохранено в Cloudflare Worker. Эти секреты нужны GitHub Actions только для вызова Telegram `setWebhook`. `OWNER_TELEGRAM_ID` в GitHub добавлять не нужно.
-3. Откройте вкладку [Actions](https://github.com/porugalsaskotom/recordbook/actions), выберите **Register Telegram webhook**, нажмите **Run workflow**, затем ещё раз **Run workflow**.
-4. Убедитесь, что запуск завершился зелёной отметкой и сообщением `Telegram webhook registered successfully.`. После этого отправьте боту `/start` в личном чате.
-
-Workflow использует только секреты репозитория, не записывает их в файлы и не печатает токен в лог. Токен не добавляйте в исходники, README или другие коммиты.
-
-## Локальная разработка
-
-Установите зависимости командой `npm install`. Локальные секреты при необходимости задаются в игнорируемом Git файле `.dev.vars`; используйте имена из раздела Cloudflare и не коммитьте этот файл.
-
-- `npm run dev` - запустить локальный Worker
-- `npm run d1:migrate:local` - применить миграции к локальной D1
-
-Production-миграции выполняются отдельно от развёртывания Worker. Для этого добавлен отдельный ручной workflow **Apply production D1 migrations** в GitHub Actions.
-
-Перед первым запуском добавьте в GitHub Actions repository secrets:
-- `CLOUDFLARE_API_TOKEN` - Cloudflare API token с правом редактирования D1 для нужного аккаунта
-- `CLOUDFLARE_ACCOUNT_ID` - ID Cloudflare-аккаунта, в котором находится `recordbook-db`
-
-После этого откройте [Actions](https://github.com/porugalsaskotom/recordbook/actions), выберите **Apply production D1 migrations** и нажмите **Run workflow**. Workflow применит только ещё не применённые миграции из каталога `migrations/`. Повторный запуск безопасен: уже применённые миграции Wrangler пропускает.
-
-Запускайте workflow после добавления новой SQL-миграции и до проверки функциональности, которая от неё зависит. Обычные изменения кода не требуют ручного запуска этого workflow. Production-миграции намеренно не запускаются автоматически при каждом deploy.
+Не добавляйте Telegram credentials в GitHub Actions. Подробная инструкция по подключению GitHub App, Workers Builds, созданию ключей и прав, регистрации webhook и запуску миграций находится в [Telegram bot setup guide](https://github.com/porugalsaskotom/project-standards/blob/main/project-setup/telegram-bot-cloudflare-setup.md).
 
 ## Стандарты проекта
 
