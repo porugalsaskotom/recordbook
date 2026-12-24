@@ -233,7 +233,7 @@ async function renderCategory(token, state, db, categoryId) {
   }
 
   const breadcrumb = await getCategoryBreadcrumb(db, categoryId);
-  const screenText = `<b>${escapeHtml(title)}</b>${breadcrumb ? "\\n\\n" + breadcrumb : ""}`;
+  const screenText = `<b>${escapeHtml(title)}</b>${breadcrumb ? "\n\n" + breadcrumb : ""}`;
   contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
   contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
 
@@ -260,7 +260,7 @@ async function renderObject(token, state, db, objectId) {
 
   await ensureActionsMessage(token, state, db);
   const breadcrumb = await getCategoryBreadcrumb(db, object.category_id, true);
-  const screenText = `<b>${escapeHtml(object.name)}${object.quantity > 1 ? " · " + object.quantity : ""}</b>${breadcrumb ? "\\n\\n" + breadcrumb : ""}`;
+  const screenText = `<b>${escapeHtml(object.name)}${object.quantity > 1 ? " · " + object.quantity : ""}</b>${breadcrumb ? "\n\n" + breadcrumb : ""}`;
   await editScreen(token, state, screenText);
   await editActions(token, state, [
     [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
