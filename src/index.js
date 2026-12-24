@@ -5,6 +5,7 @@ const OWNER_ID = "OWNER_TELEGRAM_ID";
 const UPDATE_LEASE_SECONDS = 300;
 const UPDATE_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 const MAX_NAME_LENGTH = 100;
+const MAX_QUANTITY = Number.MAX_SAFE_INTEGER;
 
 function response(status, body) {
   return new Response(body, { status });
@@ -160,7 +161,8 @@ async function renderCategory(token, state, db, categoryId) {
       return;
     }
     state.current_category_id = category.id;
-    title = category.name;
+    const total = await db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id = ? UNION ALL SELECT child.id FROM categories child JOIN tree ON child.parent_id = tree.id) SELECT COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id").bind(category.id).first();
+    title = category.name + (total.quantity > 0 ? " · " + total.quantity : "");
   } else {
     state.current_category_id = null;
   }
@@ -170,21 +172,21 @@ async function renderCategory(token, state, db, categoryId) {
 
   const [categories, objects] = await Promise.all([
     db.prepare(
-      "SELECT id, name FROM categories WHERE parent_id IS ? ORDER BY name COLLATE NOCASE, id"
+      "WITH RECURSIVE tree(root_id, id) AS (SELECT id, id FROM categories UNION ALL SELECT tree.root_id, child.id FROM categories child JOIN tree ON child.parent_id = tree.id), totals AS (SELECT tree.root_id, COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id GROUP BY tree.root_id) SELECT categories.id, categories.name, COALESCE(totals.quantity, 0) AS quantity FROM categories LEFT JOIN totals ON totals.root_id = categories.id WHERE categories.parent_id IS ? ORDER BY categories.name COLLATE NOCASE, categories.id"
     ).bind(categoryId ?? null).all(),
     db.prepare(
-      "SELECT id, name FROM objects WHERE category_id IS ? ORDER BY name COLLATE NOCASE, id"
+      "SELECT id, name, quantity FROM objects WHERE category_id IS ? ORDER BY name COLLATE NOCASE, id"
     ).bind(categoryId ?? null).all()
   ]);
 
   const entries = [
-    ...(categories.results || []).map(item => ({ id: item.id, name: item.name, type: "category" })),
-    ...(objects.results || []).map(item => ({ id: item.id, name: item.name, type: "object" }))
+    ...(categories.results || []).map(item => ({ id: item.id, name: item.name, quantity: item.quantity, type: "category" })),
+    ...(objects.results || []).map(item => ({ id: item.id, name: item.name, quantity: item.quantity, type: "object" }))
   ];
   entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
 
   const contentKeyboard = entries.map(item => [{
-    text: `${item.type === "category" ? "📁" : "▫️"} ${item.name.length > 58 ? item.name.slice(0, 57) + "…" : item.name}`,
+    text: `${item.type === "category" ? "📁" : "▫️"} ${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 && (item.type === "category" || item.quantity > 1) ? " · " + item.quantity : ""}`, 
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
@@ -206,7 +208,7 @@ async function renderCategory(token, state, db, categoryId) {
 
 async function renderObject(token, state, db, objectId) {
   const object = await db.prepare(
-    "SELECT id, name FROM objects WHERE id = ?"
+    "SELECT id, name, quantity FROM objects WHERE id = ?"
   ).bind(objectId).first();
   if (!object) {
     await renderCategory(token, state, db, state.current_category_id);
@@ -214,9 +216,10 @@ async function renderObject(token, state, db, objectId) {
   }
 
   await ensureActionsMessage(token, state, db);
-  await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`);
+  await editScreen(token, state, `<b>${escapeHtml(object.name)}${object.quantity > 1 ? " · " + object.quantity : ""}</b>`);
   await editActions(token, state, [
     [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
+    [{ text: COPY.addQuantity, callback_data: `add_q:${object.id}` }],
     [{ text: COPY.delete, callback_data: `delete_o:${object.id}` }],
     [{ text: COPY.back, callback_data: "list" }]
   ]);
@@ -230,7 +233,9 @@ async function beginInput(token, state, db, action, targetId = null) {
     ? COPY.promptRename
     : action === "add_category"
       ? COPY.promptAddCategory
-      : COPY.promptAddObject;
+      : action === "add_quantity"
+        ? COPY.promptAddQuantity
+        : COPY.promptAddObject;
 
   await ensureActionsMessage(token, state, db);
   await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], prompt);
@@ -274,7 +279,10 @@ async function handleCallback(token, db, callback) {
       : await db.prepare("SELECT parent_id FROM categories WHERE id = ?").bind(state.current_category_id).first();
     return renderCategory(token, state, db, current?.parent_id ?? null);
   }
-  if (data === "cancel") return renderCategory(token, state, db, state.current_category_id);
+  if (data === "cancel") {
+    if (state.pending_action === "add_quantity" || state.pending_action === "rename_object") return renderObject(token, state, db, state.pending_target_id);
+    return renderCategory(token, state, db, state.current_category_id);
+  }
 
   if (data === "add_c") return beginInput(token, state, db, "add_category");
   if (data === "add_o") return beginInput(token, state, db, "add_object");
@@ -316,6 +324,7 @@ async function handleCallback(token, db, callback) {
   if (action === "open_o") return renderObject(token, state, db, id);
   if (action === "rename_c") return beginInput(token, state, db, "rename_category", id);
   if (action === "rename_o") return beginInput(token, state, db, "rename_object", id);
+  if (action === "add_q") return beginInput(token, state, db, "add_quantity", id);
   if (action === "delete_c") return beginDelete(token, state, db, "category", id);
   if (action === "delete_o") return beginDelete(token, state, db, "object", id);
 }
@@ -357,16 +366,35 @@ async function handleText(token, db, message) {
     return;
   }
 
-  const name = message.text.trim();
-  if (!name || name.length > MAX_NAME_LENGTH) {
-    await editScreen(token, state, "название должно содержать от 1 до 100 символов", [
-      [{ text: COPY.back, callback_data: "cancel" }]
-    ]);
+  const input = message.text.trim();
+  const action = state.pending_action;
+  const targetId = state.pending_target_id;
+
+  if (action === "add_quantity") {
+    const amount = Number(input);
+    if (!/^\d+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
+      await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
+      return;
+    }
+    const object = await db.prepare("SELECT quantity FROM objects WHERE id = ?").bind(targetId).first();
+    if (!object || object.quantity + amount > MAX_QUANTITY) {
+      await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
+      return;
+    }
+    await db.prepare("UPDATE objects SET quantity = quantity + ? WHERE id = ?").bind(amount, targetId).run();
+    state.pending_action = null;
+    state.pending_target_id = null;
+    await saveState(db, state);
+    await renderObject(token, state, db, targetId);
+    try { await telegram(token, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id }); } catch { /* ignore deletion failure */ }
     return;
   }
 
-  const action = state.pending_action;
-  const targetId = state.pending_target_id;
+  const name = input;
+  if (!name || name.length > MAX_NAME_LENGTH) {
+    await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidName);
+    return;
+  }
   const parentId = state.current_category_id ?? null;
 
   if (action === "add_category") {
@@ -388,7 +416,8 @@ async function handleText(token, db, message) {
   state.pending_action = null;
   state.pending_target_id = null;
   await saveState(db, state);
-  await renderCategory(token, state, db, state.current_category_id);
+  if (action === "rename_object") await renderObject(token, state, db, targetId);
+  else await renderCategory(token, state, db, state.current_category_id);
 
   // In private chats, remove the user's successfully processed name input.
   // A deletion failure must not undo the saved change or block the bot UI.
