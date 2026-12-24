@@ -5,6 +5,7 @@ export const COPY = Object.freeze({
   addObject: "➕ объект",
   renameCategory: "✏️",
   renameObject: "✏️",
+  addQuantity: "➕ прибавить",
   delete: "🗑",
   confirmDelete: "🗑 удалить",
   confirmDeleteCategory: "уверен? будут удалены все категории и объекты, лежащие внутри",
@@ -13,6 +14,8 @@ export const COPY = Object.freeze({
   promptRename: "введи новое название",
   promptAddCategory: "введи название категории",
   promptAddObject: "введи название объекта",
+  promptAddQuantity: "введи количество, которое нужно прибавить",
+  invalidQuantity: "введи целое положительное число",
   invalidName: "название должно содержать от 1 до 100 символов",
   staleScreen: "экран уже устарел"
 });
