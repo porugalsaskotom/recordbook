@@ -191,10 +191,10 @@ async function renderCategory(token, state, db, categoryId) {
   }]);
 
   const actionsKeyboard = [
-    [{ text: COPY.addCategory, callback_data: "add_c" }],
-    [{ text: COPY.addObject, callback_data: "add_o" }]
+    [{ text: COPY.addCategory, callback_data: "add_c" }]
   ];
   if (categoryId !== null && categoryId !== undefined) {
+    actionsKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
     actionsKeyboard.unshift([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
     actionsKeyboard.splice(1, 0, [{ text: COPY.delete, callback_data: `delete_c:${categoryId}` }]);
     actionsKeyboard.push([{ text: COPY.back, callback_data: "up" }]);
@@ -290,7 +290,10 @@ async function handleCallback(token, db, callback) {
   }
 
   if (data === "add_c") return beginInput(token, state, db, "add_category");
-  if (data === "add_o") return beginInput(token, state, db, "add_object");
+  if (data === "add_o") {
+    if (state.current_category_id === null || state.current_category_id === undefined) return renderCategory(token, state, db, null);
+    return beginInput(token, state, db, "add_object");
+  }
 
   if (data === "delete_cancel") {
     const action = state.pending_action;
