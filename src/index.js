@@ -192,8 +192,8 @@ async function showRoot(token, state, db) {
   await renderCategory(token, state, db, null);
 }
 
-async function getCategoryBreadcrumb(db, categoryId, includeCurrent = false) {
-  if (categoryId === null || categoryId === undefined) return "";
+async function getNavigationTargets(db, categoryId, includeCurrent = false) {
+  if (categoryId === null || categoryId === undefined) return [];
 
   const result = await db.prepare(
     `WITH RECURSIVE ancestors(id, name, parent_id, depth) AS (
@@ -203,13 +203,12 @@ async function getCategoryBreadcrumb(db, categoryId, includeCurrent = false) {
        FROM categories parent
        JOIN ancestors ON ancestors.parent_id = parent.id
      )
-     SELECT name, depth FROM ancestors ORDER BY depth DESC`
+     SELECT id, name, depth FROM ancestors ORDER BY depth ASC`
   ).bind(categoryId).all();
 
   return (result.results || [])
     .filter(item => includeCurrent || item.depth > 0)
-    .map(item => escapeHtml(item.name))
-    .join(" → ");
+    .map(item => ({ id: item.id, name: item.name }));
 }
 
 async function renderCategory(token, state, db, categoryId) {
@@ -274,15 +273,21 @@ async function renderCategory(token, state, db, categoryId) {
     return;
   }
 
-  const breadcrumb = await getCategoryBreadcrumb(db, categoryId);
-  const screenText = `<b>${escapeHtml(title)}</b>${breadcrumb ? "\n\n" + breadcrumb : ""}`;
+  const screenText = `<b>${escapeHtml(title)}</b>`;
   contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
   contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
+
+  const navigation = await getNavigationTargets(db, categoryId);
+  const navigationKeyboard = navigation.map(target => [{
+    text: `← ${target.name}`,
+    callback_data: `nav:${target.id}`
+  }]);
+  navigationKeyboard.push([{ text: COPY.back, callback_data: "nav:root" }]);
 
   const actionsKeyboard = [
     [{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }],
     [{ text: COPY.delete, callback_data: `delete_c:${categoryId}` }],
-    [{ text: COPY.back, callback_data: "up" }]
+    ...navigationKeyboard
   ];
 
   await ensureActionsMessage(token, state, db);
@@ -293,7 +298,7 @@ async function renderCategory(token, state, db, categoryId) {
 
 async function renderObject(token, state, db, objectId) {
   const object = await db.prepare(
-    "SELECT id, name, quantity FROM objects WHERE id = ?"
+    "SELECT id, name, quantity, category_id FROM objects WHERE id = ?"
   ).bind(objectId).first();
   if (!object) {
     await renderCategory(token, state, db, state.current_category_id);
@@ -301,14 +306,20 @@ async function renderObject(token, state, db, objectId) {
   }
 
   await ensureActionsMessage(token, state, db);
-  const breadcrumb = await getCategoryBreadcrumb(db, object.category_id, true);
-  const screenText = `<b>${escapeHtml(object.name)}${object.quantity > 0 ? " · " + object.quantity : ""}</b>${breadcrumb ? "\n\n" + breadcrumb : ""}`;
+  state.current_category_id = object.category_id;
+  const screenText = `<b>${escapeHtml(object.name)}${object.quantity > 0 ? " · " + object.quantity : ""}</b>`;
+  const navigation = await getNavigationTargets(db, object.category_id, true);
+  const navigationKeyboard = navigation.map(target => [{
+    text: `← ${target.name}`,
+    callback_data: `nav:${target.id}`
+  }]);
+  navigationKeyboard.push([{ text: COPY.back, callback_data: "nav:root" }]);
   await editScreen(token, state, screenText);
   await editActions(token, state, [
     [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
     [{ text: COPY.addQuantity, callback_data: `add_q:${object.id}` }],
     [{ text: COPY.delete, callback_data: `delete_o:${object.id}` }],
-    [{ text: COPY.back, callback_data: "list" }]
+    ...navigationKeyboard
   ]);
 }
 
@@ -366,6 +377,12 @@ async function handleCallback(token, db, callback) {
   }
 
   if (data === "list") return renderCategory(token, state, db, state.current_category_id);
+  if (data === "nav:root") return renderCategory(token, state, db, null);
+  if (data.startsWith("nav:")) {
+    const targetId = Number(data.slice(4));
+    if (!Number.isSafeInteger(targetId) || targetId <= 0) return;
+    return renderCategory(token, state, db, targetId);
+  }
   if (data === "up") {
     const current = state.current_category_id === null
       ? null
