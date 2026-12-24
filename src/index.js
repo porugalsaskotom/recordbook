@@ -81,7 +81,7 @@ async function telegram(token, method, payload) {
   }
 
   if (!result.ok || body.ok !== true) {
-    if (body.description === "Bad Request: message is not modified") return body;
+    if (body.description?.startsWith("Bad Request: message is not modified")) return body;
     throw new Error(body.description || "Telegram API request failed");
   }
 
