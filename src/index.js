@@ -280,7 +280,12 @@ async function handleCallback(token, db, callback) {
     return renderCategory(token, state, db, current?.parent_id ?? null);
   }
   if (data === "cancel") {
-    if (state.pending_action === "add_quantity" || state.pending_action === "rename_object") return renderObject(token, state, db, state.pending_target_id);
+    const wasObjectAction = state.pending_action === "add_quantity" || state.pending_action === "rename_object";
+    const targetId = state.pending_target_id;
+    state.pending_action = null;
+    state.pending_target_id = null;
+    await saveState(db, state);
+    if (wasObjectAction) return renderObject(token, state, db, targetId);
     return renderCategory(token, state, db, state.current_category_id);
   }
 
