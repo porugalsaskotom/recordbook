@@ -170,14 +170,9 @@ async function renderCategory(token, state, db, categoryId) {
 
   entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
 
-  const lines = [`<b>${escapeHtml(title)}</b>`, ""];
+  const lines = [`<b>${escapeHtml(title)}</b>`];
   if (entries.length === 0) {
-    lines.push(`<i>${COPY.empty}</i>`);
-  } else {
-    entries.forEach((item, index) => {
-      const icon = item.type === "category" ? "📁" : "▫️";
-      lines.push(`${icon} ${escapeHtml(item.name)}`);
-    });
+    lines.push("", `<i>${COPY.empty}</i>`);
   }
 
   const keyboard = entries.map(item => [{
@@ -337,6 +332,17 @@ async function handleText(token, db, message) {
   state.pending_target_id = null;
   await saveState(db, state);
   await renderCategory(token, state, db, state.current_category_id);
+
+  // In private chats, remove the user's successfully processed name input.
+  // A deletion failure must not undo the saved change or block the bot UI.
+  try {
+    await telegram(token, "deleteMessage", {
+      chat_id: message.chat.id,
+      message_id: message.message_id
+    });
+  } catch {
+    // The input may remain if Telegram does not allow it to be deleted.
+  }
 }
 
 export default {
