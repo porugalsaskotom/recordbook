@@ -131,7 +131,7 @@ async function ensureActionsMessage(token, state, db) {
   if (state.actions_message_id) return;
   const sent = await telegram(token, "sendMessage", {
     chat_id: state.chat_id,
-    text: "\u2063"
+    text: `<b>${COPY.actions}</b>`
   });
   state.actions_message_id = sent.result.message_id;
   await saveState(db, state);
@@ -193,7 +193,8 @@ async function renderCategory(token, state, db, categoryId) {
     [{ text: COPY.addObject, callback_data: "add_o" }]
   ];
   if (categoryId !== null && categoryId !== undefined) {
-    actionsKeyboard.push([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
+    actionsKeyboard.unshift([{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }]);
+    actionsKeyboard.splice(1, 0, [{ text: COPY.delete, callback_data: `delete_c:${categoryId}` }]);
     actionsKeyboard.push([{ text: COPY.back, callback_data: "up" }]);
   }
 
@@ -216,6 +217,7 @@ async function renderObject(token, state, db, objectId) {
   await editScreen(token, state, `<b>${escapeHtml(object.name)}</b>`);
   await editActions(token, state, [
     [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
+    [{ text: COPY.delete, callback_data: `delete_o:${object.id}` }],
     [{ text: COPY.back, callback_data: "list" }]
   ]);
 }
@@ -233,6 +235,22 @@ async function beginInput(token, state, db, action, targetId = null) {
   await ensureActionsMessage(token, state, db);
   await editScreen(token, state, prompt);
   await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]]);
+}
+
+async function beginDelete(token, state, db, type, targetId) {
+  state.pending_action = type === "category" ? "delete_category" : "delete_object";
+  state.pending_target_id = targetId;
+  await saveState(db, state);
+
+  await editScreen(
+    token,
+    state,
+    type === "category" ? COPY.confirmDeleteCategory : COPY.confirmDeleteObject
+  );
+  await editActions(token, state, [
+    [{ text: COPY.confirmDelete, callback_data: "delete_yes" }],
+    [{ text: COPY.back, callback_data: "delete_cancel" }]
+  ]);
 }
 
 async function handleCallback(token, db, callback) {
@@ -262,6 +280,35 @@ async function handleCallback(token, db, callback) {
   if (data === "add_c") return beginInput(token, state, db, "add_category");
   if (data === "add_o") return beginInput(token, state, db, "add_object");
 
+  if (data === "delete_cancel") {
+    const action = state.pending_action;
+    const targetId = state.pending_target_id;
+    if (action === "delete_object") return renderObject(token, state, db, targetId);
+    return renderCategory(token, state, db, state.current_category_id);
+  }
+
+  if (data === "delete_yes") {
+    const action = state.pending_action;
+    const targetId = state.pending_target_id;
+    if (action === "delete_category") {
+      const category = await db.prepare(
+        "SELECT parent_id FROM categories WHERE id = ?"
+      ).bind(targetId).first();
+      if (!category) return renderCategory(token, state, db, state.current_category_id);
+      await db.prepare("DELETE FROM categories WHERE id = ?").bind(targetId).run();
+      return renderCategory(token, state, db, category.parent_id ?? null);
+    }
+    if (action === "delete_object") {
+      const object = await db.prepare(
+        "SELECT category_id FROM objects WHERE id = ?"
+      ).bind(targetId).first();
+      if (!object) return renderCategory(token, state, db, state.current_category_id);
+      await db.prepare("DELETE FROM objects WHERE id = ?").bind(targetId).run();
+      return renderCategory(token, state, db, object.category_id ?? null);
+    }
+    return renderCategory(token, state, db, state.current_category_id);
+  }
+
   const [action, rawId] = data.split(":");
   const id = Number(rawId);
   if (!Number.isSafeInteger(id) || id <= 0) return;
@@ -270,6 +317,8 @@ async function handleCallback(token, db, callback) {
   if (action === "open_o") return renderObject(token, state, db, id);
   if (action === "rename_c") return beginInput(token, state, db, "rename_category", id);
   if (action === "rename_o") return beginInput(token, state, db, "rename_object", id);
+  if (action === "delete_c") return beginDelete(token, state, db, "category", id);
+  if (action === "delete_o") return beginDelete(token, state, db, "object", id);
 }
 
 async function startBot(token, db, chatId) {
