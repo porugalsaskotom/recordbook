@@ -250,7 +250,11 @@ async function renderCategory(token, state, db, categoryId) {
     ...(categories.results || []).map(item => ({ id: item.id, name: item.name, quantity: item.quantity, type: "category" })),
     ...(objects.results || []).map(item => ({ id: item.id, name: item.name, quantity: item.quantity, type: "object" }))
   ];
-  entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
+  entries.sort((a, b) =>
+    b.quantity - a.quantity ||
+    a.name.localeCompare(b.name, "ru") ||
+    a.type.localeCompare(b.type)
+  );
 
   const contentKeyboard = entries.map(item => [{
     text: `${item.type === "category" ? "📁 " : ""}${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 ? " · " + item.quantity : ""}`,
