@@ -15,6 +15,7 @@ export const COPY = Object.freeze({
   promptRename: "введи новое название",
   promptAddCategory: "введи название категории",
   promptAddObject: "введи название объекта",
+  promptInitialQuantity: "введи количество",
   promptAddQuantity: "введи количество, которое нужно прибавить",
   invalidQuantity: "введи целое положительное число",
   invalidName: "название должно содержать от 1 до 100 символов",
