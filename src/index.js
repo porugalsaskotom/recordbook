@@ -186,7 +186,7 @@ async function renderCategory(token, state, db, categoryId) {
   entries.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.type.localeCompare(b.type));
 
   const contentKeyboard = entries.map(item => [{
-    text: `${item.type === "category" ? "📁" : "▫️"} ${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 && (item.type === "category" || item.quantity > 1) ? " · " + item.quantity : ""}`, 
+    text: `${item.type === "category" ? "📁 " : ""}${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 && (item.type === "category" || item.quantity > 1) ? " · " + item.quantity : ""}`, 
     callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
   }]);
 
