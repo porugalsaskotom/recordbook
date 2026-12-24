@@ -137,8 +137,8 @@ async function ensureActionsMessage(token, state, db) {
   await saveState(db, state);
 }
 
-async function editActions(token, state, keyboard = []) {
-  await editMessage(token, state, state.actions_message_id, `<b>${COPY.actions}</b>`, keyboard);
+async function editActions(token, state, keyboard = [], text = `<b>${COPY.actions}</b>`) {
+  await editMessage(token, state, state.actions_message_id, text, keyboard);
 }
 
 async function showRoot(token, state, db) {
@@ -233,8 +233,7 @@ async function beginInput(token, state, db, action, targetId = null) {
       : COPY.promptAddObject;
 
   await ensureActionsMessage(token, state, db);
-  await editScreen(token, state, prompt);
-  await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]]);
+  await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], prompt);
 }
 
 async function beginDelete(token, state, db, type, targetId) {
