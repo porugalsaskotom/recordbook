@@ -325,12 +325,17 @@ async function handleCallback(token, db, callback) {
     return renderCategory(token, state, db, current?.parent_id ?? null);
   }
   if (data === "cancel") {
-    const wasObjectAction = state.pending_action === "add_quantity" || state.pending_action === "rename_object";
+    const action = state.pending_action;
     const targetId = state.pending_target_id;
     state.pending_action = null;
     state.pending_target_id = null;
+    if (action === "set_initial_quantity" && targetId !== null) {
+      await db.prepare("DELETE FROM objects WHERE id = ?").bind(targetId).run();
+    }
     await saveState(db, state);
-    if (wasObjectAction) return renderObject(token, state, db, targetId);
+    if (action === "add_quantity" || action === "rename_object") {
+      return renderObject(token, state, db, targetId);
+    }
     return renderCategory(token, state, db, state.current_category_id);
   }
 
@@ -423,22 +428,38 @@ async function handleText(token, db, message) {
   const action = state.pending_action;
   const targetId = state.pending_target_id;
 
-  if (action === "add_quantity") {
+  if (action === "add_quantity" || action === "set_initial_quantity") {
     const amount = Number(input);
-    if (!/^\d+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
+    if (!/^\\d+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
       await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
       return;
     }
-    const object = await db.prepare("SELECT quantity FROM objects WHERE id = ?").bind(targetId).first();
-    if (!object || object.quantity + amount > MAX_QUANTITY) {
-      await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
-      return;
+
+    if (action === "set_initial_quantity") {
+      const result = await db.prepare("UPDATE objects SET quantity = ? WHERE id = ?")
+        .bind(amount, targetId).run();
+      if (result.meta.changes !== 1) {
+        state.pending_action = null;
+        state.pending_target_id = null;
+        await saveState(db, state);
+        return renderCategory(token, state, db, state.current_category_id);
+      }
+      state.pending_action = null;
+      state.pending_target_id = null;
+      await saveState(db, state);
+      await renderCategory(token, state, db, state.current_category_id);
+    } else {
+      const object = await db.prepare("SELECT quantity FROM objects WHERE id = ?").bind(targetId).first();
+      if (!object || object.quantity + amount > MAX_QUANTITY) {
+        await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
+        return;
+      }
+      await db.prepare("UPDATE objects SET quantity = quantity + ? WHERE id = ?").bind(amount, targetId).run();
+      state.pending_action = null;
+      state.pending_target_id = null;
+      await saveState(db, state);
+      await renderObject(token, state, db, targetId);
     }
-    await db.prepare("UPDATE objects SET quantity = quantity + ? WHERE id = ?").bind(amount, targetId).run();
-    state.pending_action = null;
-    state.pending_target_id = null;
-    await saveState(db, state);
-    await renderObject(token, state, db, targetId);
     try { await telegram(token, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id }); } catch { /* ignore deletion failure */ }
     return;
   }
@@ -455,9 +476,24 @@ async function handleText(token, db, message) {
       "INSERT INTO categories (name, parent_id) VALUES (?, ?)"
     ).bind(name, parentId).run();
   } else if (action === "add_object") {
-    await db.prepare(
-      "INSERT INTO objects (name, category_id) VALUES (?, ?)"
-    ).bind(name, parentId).run();
+    const created = await db.prepare(
+      "INSERT INTO objects (name, category_id) VALUES (?, ?) RETURNING id"
+    ).bind(name, parentId).first();
+    if (!created?.id) throw new Error("Could not create object");
+    state.pending_action = "set_initial_quantity";
+    state.pending_target_id = created.id;
+    await saveState(db, state);
+    await ensureActionsMessage(token, state, db);
+    await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.promptInitialQuantity);
+    try {
+      await telegram(token, "deleteMessage", {
+        chat_id: message.chat.id,
+        message_id: message.message_id
+      });
+    } catch {
+      // The name input may remain if Telegram does not allow it to be deleted.
+    }
+    return;
   } else if (action === "rename_category") {
     await db.prepare("UPDATE categories SET name = ? WHERE id = ?")
       .bind(name, targetId).run();
