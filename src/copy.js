@@ -1,7 +1,7 @@
 export const COPY = Object.freeze({
   title: "категории",
   actions: "действия",
-  addCategory: "➕ категория",
+  add: "+",\n  addCategory: "+ категория",
   addObject: "➕ объект",
   renameCategory: "✏️",
   renameObject: "✏️",
