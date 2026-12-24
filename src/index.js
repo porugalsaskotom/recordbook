@@ -283,7 +283,10 @@ async function startBot(token, db, chatId) {
     text: `${COPY.title}\n\n<i>${COPY.empty}</i>`,
     parse_mode: "HTML",
     reply_markup: {
-      inline_keyboard: [[{ text: COPY.add, callback_data: "add" }]]
+      inline_keyboard: [
+        [{ text: COPY.addCategory, callback_data: "add_c" }],
+        [{ text: COPY.addObject, callback_data: "add_o" }]
+      ]
     }
   });
 
