@@ -346,18 +346,24 @@ async function beginDelete(token, state, db, type, targetId) {
 
 async function handleCallback(token, db, callback) {
   const data = callback.data || "";
+
+  // A callback acknowledgement must be sent quickly. If Telegram has already
+  // expired the query, continue processing the button action anyway.
+  try {
+    await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
+  } catch (error) {
+    console.warn("Could not acknowledge Telegram callback; continuing", {
+      callback_data: data,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
   const state = await getState(db);
 
   if (!state || String(callback.message?.chat?.id) !== String(state.chat_id) ||
       ![state.message_id, state.actions_message_id].includes(callback.message?.message_id)) {
-    await telegram(token, "answerCallbackQuery", {
-      callback_query_id: callback.id,
-      text: COPY.staleScreen
-    });
     return;
   }
-
-  await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
 
   if (data === "list") return renderCategory(token, state, db, state.current_category_id);
   if (data === "up") {
