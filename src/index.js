@@ -286,10 +286,12 @@ async function renderCategory(token, state, db, categoryId) {
   }
 
   const screenText = `<b>${escapeHtml(title)}</b>`;
-  if (categoryType === "categories" || categoryType === "mixed") {
+  if (categoryType === "categories") {
+    contentKeyboard.push([{ text: COPY.add, callback_data: "add_c" }]);
+  } else if (categoryType === "objects") {
+    contentKeyboard.push([{ text: COPY.add, callback_data: "add_o" }]);
+  } else if (categoryType === "mixed") {
     contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
-  }
-  if (categoryType === "objects" || categoryType === "mixed") {
     contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
   }
 
