@@ -21,7 +21,7 @@ async function render(t,db,s){
   const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
   for(const x of cats.results||[]){let total=0;if(p.project_type==="collection"){const z=await db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id) SELECT COALESCE(SUM(o.quantity),0) total FROM tree LEFT JOIN objects o ON o.category_id=tree.id").bind(x.id).first();total=z.total;}rows.push([button("📁 "+x.name+(total?" · "+total:""),"category:"+x.id)]);}
   for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
-  if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
+  if(c){rows.push([button("✏️","category_rename")],[button("🗑 удалить","category_delete")]);}if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
   if(c?.category_type==="objects")rows.push([button("+ объект","object_add")]);
   if(p.project_type==="database")rows.push([button("характеристики","characteristics")]);
   rows.push([button("← назад","back")]);return screen(t,s,"<b>"+esc(c?.name||p.name)+"</b>",rows);
@@ -39,6 +39,7 @@ async function textInput(t,db,m){const s=await state(db,m.chat.id);if(!s?.pendin
  if(a==="project_add"){await db.prepare("INSERT INTO projects(name,project_type) VALUES(?,?)").bind(v,s.pending_target_type).run();}
  if(a==="category_add"){await db.prepare("INSERT INTO categories(project_id,parent_id,name,category_type) VALUES(?,?,?,?)").bind(s.current_project_id,s.current_category_id,v,s.pending_target_type).run();}
  if(a==="object_add"){const p=await db.prepare("SELECT project_type FROM projects WHERE id=?").bind(s.current_project_id).first();await db.prepare("INSERT INTO objects(project_id,category_id,name,quantity) VALUES(?,?,?,?)").bind(s.current_project_id,s.current_category_id,v,p.project_type==="collection"?1:null).run();}
+ if(a==="category_rename")await db.prepare("UPDATE categories SET name=? WHERE id=? AND project_id=?").bind(v,id,s.current_project_id).run();
  if(a==="object_rename")await db.prepare("UPDATE objects SET name=? WHERE id=? AND project_id=?").bind(v,id,s.current_project_id).run();
  if(a==="characteristic_add")await db.prepare("INSERT INTO characteristics(project_id,name,selection_type) VALUES(?,?,?)").bind(s.current_project_id,v,s.pending_target_type).run();
  if(a==="value_add")await db.prepare("INSERT INTO characteristic_values(project_id,characteristic_id,name) VALUES(?,?,?)").bind(s.current_project_id,s.selected_characteristic_id,v).run();
@@ -52,6 +53,9 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  else if(a==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!o)return;s.current_object_id=id;s.current_category_id=o.category_id;s.screen="object";await history(db,s);}
  else if(a==="project_add")return screen(t,s,"<b>тип проекта</b>",[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")],[button("← отмена","cancel")]]);
  else if(a==="project_type")return ask(t,db,s,"project_add",v,"new","введи название проекта");
+ else if(a==="category_rename")return ask(t,db,s,"category_rename","category",s.current_category_id,COPY.promptRename);
+ else if(a==="category_delete"){s.pending_action="category_delete";s.pending_target_type="category";s.pending_target_id=s.current_category_id;await save(db,s);return screen(t,s,COPY.confirmDeleteCategory,[[button(COPY.confirmDelete,"category_delete_yes")],[button("← отмена","cancel")]]);}
+ else if(a==="category_delete_yes"){const c=await db.prepare("SELECT parent_id FROM categories WHERE id=? AND project_id=?").bind(s.pending_target_id,s.current_project_id).first();if(!c)return;const id=s.pending_target_id;await db.batch([db.prepare("UPDATE user_state SET current_category_id=NULL,current_object_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),db.prepare("DELETE FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id)]);s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;s.screen=c.parent_id===null?"project":"category";}
  else if(a==="category_add")return screen(t,s,"<b>что будет внутри категории?</b>",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);
  else if(a==="category_type")return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);
  else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
