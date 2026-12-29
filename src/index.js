@@ -48,8 +48,8 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  if(a==="project"){const p=await db.prepare("SELECT id FROM projects WHERE id=?").bind(id).first();if(!p)return;s.current_project_id=id;s.current_category_id=s.current_object_id=null;s.screen="project";await history(db,s);}
  else if(a==="category"){const c=await db.prepare("SELECT id FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.current_category_id=id;s.screen="category";await history(db,s);}
  else if(a==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!o)return;s.current_object_id=id;s.current_category_id=o.category_id;s.screen="object";await history(db,s);}
- else if(a==="project_add")return ask(t,db,s,"project_add","collection","new","введи название проекта");
- else if(a==="category_add")return ask(t,db,s,"category_add","categories",null,COPY.promptAddCategory);
+ else if(a==="project_add")return screen(t,s,"<b>тип проекта</b>",[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")],[button("← отмена","cancel")]]);\n else if(a==="project_type")return ask(t,db,s,"project_add",v,"new","введи название проекта");
+ else if(a==="category_add")return screen(t,s,"<b>что будет внутри категории?</b>",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);\n else if(a==="category_type")return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);
  else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
  else if(a==="quantity_add")return ask(t,db,s,"quantity_add","object",s.current_object_id,COPY.promptAddQuantity);
  else if(a==="object_rename")return ask(t,db,s,"object_rename","object",s.current_object_id,COPY.promptRename);
