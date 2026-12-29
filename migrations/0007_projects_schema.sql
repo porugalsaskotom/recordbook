@@ -279,4 +279,3 @@ BEGIN
   SELECT RAISE(ABORT, 'single characteristic accepts one value');
 END;
 
-INSERT INTO d1_migrations(name) VALUES ('0007_projects_schema.sql');
