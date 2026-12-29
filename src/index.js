@@ -694,16 +694,6 @@ export default {
 
     if (!env.TELEGRAM_BOT_TOKEN || !env.DB) return response(503, "not configured");
 
-    let claim;
-    try {
-      claim = await claimUpdate(env.DB, update.update_id);
-    } catch {
-      return response(503, "storage unavailable");
-    }
-
-    if (claim === "processed") return response(200, "ok");
-    if (claim !== "claimed") return response(503, "update is processing");
-
     const startedAt = Date.now();
     const updateType = callback ? "callback_query" : message ? "message" : "other";
     const action = callback
@@ -722,6 +712,45 @@ export default {
       update_type: updateType,
       action
     });
+
+    let claim;
+    try {
+      claim = await claimUpdate(env.DB, update.update_id);
+    } catch (error) {
+      console.error("telegram.update.failed", {
+        event: "telegram.update.failed",
+        update_id: update.update_id,
+        update_type: updateType,
+        action,
+        stage: "claim",
+        elapsed_ms: Date.now() - startedAt,
+        error: error instanceof Error ? error.stack || error.message : String(error)
+      });
+      return response(503, "storage unavailable");
+    }
+
+    if (claim === "processed") {
+      console.info("telegram.update.completed", {
+        event: "telegram.update.completed",
+        update_id: update.update_id,
+        update_type: updateType,
+        action,
+        outcome: "duplicate",
+        elapsed_ms: Date.now() - startedAt
+      });
+      return response(200, "ok");
+    }
+    if (claim !== "claimed") {
+      console.warn("telegram.update.deferred", {
+        event: "telegram.update.deferred",
+        update_id: update.update_id,
+        update_type: updateType,
+        action,
+        outcome: "already_processing",
+        elapsed_ms: Date.now() - startedAt
+      });
+      return response(503, "update is processing");
+    }
 
     try {
       if (callback) {
