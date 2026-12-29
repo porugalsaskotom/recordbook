@@ -395,8 +395,8 @@ async function handleCallback(token, db, callback) {
   try {
     await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
   } catch (error) {
-    console.warn("Could not acknowledge Telegram callback; continuing", {
-      callback_data: data,
+    console.warn("telegram.callback.acknowledgement_failed", {
+      event: "telegram.callback.acknowledgement_failed",
       error: error instanceof Error ? error.message : String(error)
     });
   }
@@ -704,6 +704,25 @@ export default {
     if (claim === "processed") return response(200, "ok");
     if (claim !== "claimed") return response(503, "update is processing");
 
+    const startedAt = Date.now();
+    const updateType = callback ? "callback_query" : message ? "message" : "other";
+    const action = callback
+      ? String(callback.data || "").split(":", 1)[0] || "unknown"
+      : typeof message?.text === "string"
+        ? isStartCommand(message.text)
+          ? "/start"
+          : isDiagnosticsCommand(message.text)
+            ? "/diagnostics"
+            : "text_input"
+        : "other";
+
+    console.info("telegram.update.started", {
+      event: "telegram.update.started",
+      update_id: update.update_id,
+      update_type: updateType,
+      action
+    });
+
     try {
       if (callback) {
         await handleCallback(env.TELEGRAM_BOT_TOKEN, env.DB, callback);
@@ -718,41 +737,35 @@ export default {
       }
 
       if (!await completeUpdate(env.DB, update.update_id)) {
+        console.error("telegram.update.completion_failed", {
+          event: "telegram.update.completion_failed",
+          update_id: update.update_id,
+          update_type: updateType,
+          action,
+          elapsed_ms: Date.now() - startedAt
+        });
         return response(503, "could not complete update");
       }
+
+      console.info("telegram.update.completed", {
+        event: "telegram.update.completed",
+        update_id: update.update_id,
+        update_type: updateType,
+        action,
+        outcome: "success",
+        elapsed_ms: Date.now() - startedAt
+      });
       return response(200, "ok");
     } catch (error) {
       const errorMessage = error instanceof Error ? error.stack || error.message : String(error);
-      console.error("Failed to process Telegram update", {
+      console.error("telegram.update.failed", {
+        event: "telegram.update.failed",
         update_id: update.update_id,
-        update_type: callback ? "callback_query" : message ? "message" : "other",
-        callback_data: typeof callback?.data === "string" ? callback.data : null,
+        update_type: updateType,
+        action,
+        elapsed_ms: Date.now() - startedAt,
         error: errorMessage
       });
-      try {
-        await env.DB.prepare(
-          `INSERT INTO webhook_errors (update_id, update_type, callback_data, error_message)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT (update_id) DO UPDATE SET
-             update_type = excluded.update_type,
-             callback_data = excluded.callback_data,
-             error_message = excluded.error_message,
-             created_at = unixepoch()`
-        ).bind(
-          update.update_id,
-          callback ? "callback_query" : message ? "message" : "other",
-          typeof callback?.data === "string" ? callback.data.slice(0, 128) : null,
-          String(errorMessage).slice(0, 4000)
-        ).run();
-        await env.DB.prepare(
-          "DELETE FROM webhook_errors WHERE created_at < unixepoch() - ?"
-        ).bind(30 * 24 * 60 * 60).run();
-      } catch (logError) {
-        console.error("Failed to persist webhook error", {
-          update_id: update.update_id,
-          error: logError instanceof Error ? logError.message : String(logError)
-        });
-      }
       try {
         await releaseUpdate(env.DB, update.update_id);
       } catch {
