@@ -17,9 +17,9 @@ async function render(t,db,s){
  if(["project","category"].includes(s.screen)){
   let c=null;if(s.current_category_id!==null)c=await db.prepare("SELECT * FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,p.id).first();
   if(s.current_category_id!==null&&!c){s.current_category_id=null;s.screen="project";c=null;}
-  const cats=await db.prepare("SELECT id,name FROM categories WHERE project_id=? AND parent_id IS ? ORDER BY "+(p.project_type==="collection"?"name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
+  const cats=await db.prepare("SELECT c.id,c.name,(WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=c.id UNION ALL SELECT x.id FROM categories x JOIN tree t ON x.parent_id=t.id) SELECT COALESCE(SUM(o.quantity),0) FROM tree LEFT JOIN objects o ON o.category_id=tree.id) total FROM categories c WHERE c.project_id=? AND c.parent_id IS ? ORDER BY "+(p.project_type==="collection"?"total DESC,c.name COLLATE NOCASE,c.id":"c.id")).bind(p.id,s.current_category_id).all();
   const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
-  for(const x of cats.results||[]){let total=0;if(p.project_type==="collection"){const z=await db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id) SELECT COALESCE(SUM(o.quantity),0) total FROM tree LEFT JOIN objects o ON o.category_id=tree.id").bind(x.id).first();total=z.total;}rows.push([button("📁 "+x.name+(total?" · "+total:""),"category:"+x.id)]);}
+  for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
   for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
   if(c){rows.push([button("✏️","category_rename")],[button("🗑 удалить","category_delete")]);}if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
   if(c?.category_type==="objects")rows.push([button("+ объект","object_add")]);
