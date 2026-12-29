@@ -270,7 +270,13 @@ async function renderCategory(token, state, db, categoryId) {
           message_id: state.actions_message_id
         });
       } catch {
-        // A stale actions message must not block the root screen.
+        // Telegram cannot delete messages older than 48 hours. Remove their
+        // controls and visible text so an obsolete actions panel is inert.
+        try {
+          await editMessage(token, state, state.actions_message_id, "\u200b", []);
+        } catch {
+          // A stale actions message must not block the root screen.
+        }
       }
       state.actions_message_id = null;
     }
@@ -507,7 +513,6 @@ async function startBot(token, db, chatId) {
     state.pending_action = null;
     state.pending_target_id = null;
     await saveState(db, state);
-    await ensureActionsMessage(token, state, db);
     await renderCategory(token, state, db, null);
     return;
   }
@@ -526,7 +531,6 @@ async function startBot(token, db, chatId) {
     pending_target_id: null
   };
   await saveState(db, newState);
-  await ensureActionsMessage(token, newState, db);
   await renderCategory(token, newState, db, null);
 }
 
@@ -758,6 +762,14 @@ export default {
       } else if (typeof message?.text === "string") {
         if (isStartCommand(message.text)) {
           await startBot(env.TELEGRAM_BOT_TOKEN, env.DB, message.chat.id);
+          try {
+            await telegram(env.TELEGRAM_BOT_TOKEN, "deleteMessage", {
+              chat_id: message.chat.id,
+              message_id: message.message_id
+            });
+          } catch {
+            // Telegram may reject deletion of an old or otherwise non-deletable message.
+          }
         } else if (isDiagnosticsCommand(message.text)) {
           await sendWebhookDiagnostics(env.TELEGRAM_BOT_TOKEN, message.chat.id);
         } else {
