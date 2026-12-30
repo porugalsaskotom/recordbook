@@ -53,7 +53,7 @@ async function render(t,db,s){
  if(s.screen==="characteristic"){const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();if(!c){s.screen="characteristics";await save(db,s);return render(t,db,s);}const vs=await db.prepare("SELECT * FROM characteristic_values WHERE characteristic_id=? ORDER BY id").bind(c.id).all();for(const v of vs.results||[])rows.push([button(v.name,"value:"+v.id)]);rows.push([button("+ значение","value_add")],[button("🗑 удалить характеристику","characteristic_delete")],[button("← назад","back")]);return screen(t,s,"<b>"+esc(c.name)+"</b>",rows);}
 }
 async function ask(t,db,s,action,targetType,targetId,text){s.pending_action=action;s.pending_target_type=targetType;s.pending_target_id=targetId;await save(db,s);return screen(t,s,text,[[button("← отмена","cancel")]]);}
-async function start(t,db,chat){let s=await state(db,chat);if(!s){const m=await api(t,"sendMessage",{chat_id:chat,text:"проекты"});s={chat_id:String(chat),main_message_id:m.result.message_id,screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null};}else Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,pending_action:null,pending_target_id:null});await save(db,s);await render(t,db,s);}
+async function start(t,db,chat){let s=await state(db,chat);if(!s){const m=await api(t,"sendMessage",{chat_id:chat,text:"проекты"});s={chat_id:String(chat),main_message_id:m.result.message_id,screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null};}else Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null});await save(db,s);await render(t,db,s);}
 async function textInput(t,db,m){
  const s=await state(db,m.chat.id);if(!s?.pending_action)return;
  const a=s.pending_action,v=m.text.trim(),id=s.pending_target_id;
@@ -88,7 +88,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  else if(a==="category"){const c=await db.prepare("SELECT id FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.current_category_id=id;s.screen="category";await history(db,s);}
  else if(a==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!o)return;s.current_object_id=id;s.current_category_id=o.category_id;s.screen="object";await history(db,s);}
  else if(a==="project_add")return screen(t,s,"<b>тип проекта</b>",[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")],[button("← отмена","cancel")]]);
- else if(a==="project_type")return ask(t,db,s,"project_add",v,"new","введи название проекта");
+ else if(a==="project_type"){if(!["collection","database"].includes(v))return render(t,db,s);return ask(t,db,s,"project_add",v,"new","введи название проекта");}
  else if(a==="category_rename")return ask(t,db,s,"category_rename","category",s.current_category_id,COPY.promptRename);
  else if(a==="category_delete"){s.pending_action="category_delete";s.pending_target_type="category";s.pending_target_id=s.current_category_id;await save(db,s);return screen(t,s,COPY.confirmDeleteCategory,[[button(COPY.confirmDelete,"category_delete_yes")],[button("← отмена","cancel")]]);}
  else if(a==="category_delete_yes"){
@@ -102,7 +102,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;s.screen=c.parent_id===null?"project":"category";
  }
  else if(a==="category_add")return screen(t,s,"<b>что будет внутри категории?</b>",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);
- else if(a==="category_type")return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);
+ else if(a==="category_type"){if(!["categories","objects"].includes(v))return render(t,db,s);return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);}
  else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
  else if(a==="quantity_add")return ask(t,db,s,"quantity_add","object",s.current_object_id,COPY.promptAddQuantity);
  else if(a==="object_rename")return ask(t,db,s,"object_rename","object",s.current_object_id,COPY.promptRename);
@@ -118,10 +118,24 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  }
  else if(a==="object_values"){s.screen="object_values";await history(db,s);}
  else if(a==="object_char"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="object_value_choices";await history(db,s);}
- else if(a==="assign_value"){const vr=await db.prepare("SELECT id FROM characteristic_values WHERE id=? AND characteristic_id=? AND project_id=?").bind(id,s.selected_characteristic_id,s.current_project_id).first();if(!vr)return;const ex=await db.prepare("SELECT 1 ok FROM object_characteristic_values WHERE object_id=? AND characteristic_value_id=?").bind(s.current_object_id,id).first();if(ex)await db.prepare("DELETE FROM object_characteristic_values WHERE object_id=? AND characteristic_value_id=?").bind(s.current_object_id,id).run();else{const typ=await db.prepare("SELECT selection_type FROM characteristics WHERE id=?").bind(s.selected_characteristic_id).first();if(typ.selection_type==="single")await db.prepare("DELETE FROM object_characteristic_values WHERE object_id=? AND characteristic_id=?").bind(s.current_object_id,s.selected_characteristic_id).run();await db.prepare("INSERT INTO object_characteristic_values(object_id,characteristic_value_id,characteristic_id,project_id) VALUES(?,?,?,?)").bind(s.current_object_id,id,s.selected_characteristic_id,s.current_project_id).run();}return render(t,db,s);}
+ else if(a==="assign_value"){
+  const o=await db.prepare("SELECT id FROM objects WHERE id=? AND project_id=?").bind(s.current_object_id,s.current_project_id).first();
+  const vr=await db.prepare("SELECT id FROM characteristic_values WHERE id=? AND characteristic_id=? AND project_id=?").bind(id,s.selected_characteristic_id,s.current_project_id).first();
+  if(!o||!vr)return;
+  const ex=await db.prepare("SELECT 1 ok FROM object_characteristic_values WHERE object_id=? AND characteristic_value_id=?").bind(s.current_object_id,id).first();
+  if(ex)await db.prepare("DELETE FROM object_characteristic_values WHERE object_id=? AND characteristic_value_id=?").bind(s.current_object_id,id).run();
+  else{
+   const typ=await db.prepare("SELECT selection_type FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,s.current_project_id).first();
+   if(!typ)return;
+   const ins=db.prepare("INSERT INTO object_characteristic_values(object_id,characteristic_value_id,characteristic_id,project_id) VALUES(?,?,?,?)").bind(s.current_object_id,id,s.selected_characteristic_id,s.current_project_id);
+   if(typ.selection_type==="single")await db.batch([db.prepare("DELETE FROM object_characteristic_values WHERE object_id=? AND characteristic_id=?").bind(s.current_object_id,s.selected_characteristic_id),ins]);
+   else await ins.run();
+  }
+  return render(t,db,s);
+ }
  else if(a==="characteristics"){s.screen="characteristics";await history(db,s);}
  else if(a==="characteristic_add")return screen(t,s,"<b>тип характеристики</b>",[[button("одно значение","characteristic_type:single")],[button("несколько значений","characteristic_type:multiple")],[button("← отмена","cancel")]]);
- else if(a==="characteristic_type")return ask(t,db,s,"characteristic_add",v,null,"введи название характеристики");
+ else if(a==="characteristic_type"){if(!["single","multiple"].includes(v))return render(t,db,s);return ask(t,db,s,"characteristic_add",v,null,"введи название характеристики");}
  else if(a==="characteristic"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="characteristic";await history(db,s);}
  else if(a==="value_add")return ask(t,db,s,"value_add",null,null,"введи название значения");
  else if(a==="characteristic_delete"){
