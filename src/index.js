@@ -57,7 +57,7 @@ async function goBack(db,s){
 }
 async function render(t,db,s){
  const rows=[],actions=[];
- let title="<b>проекты</b>",characteristicsText="",showCharacteristics=false;
+ let title="<b>проекты</b>",characteristicsRows=[],showCharacteristics=false;
  if(s.screen==="projects"){
   const r=await db.prepare("SELECT id,name,project_type FROM projects ORDER BY id").all();
   for(const p of r.results||[])rows.push([button((p.project_type==="collection"?"📦 ":"🗂 ")+p.name,"project:"+p.id)]);
@@ -80,7 +80,7 @@ async function render(t,db,s){
     showCharacteristics=p.project_type==="database";
     if(showCharacteristics){
      const cs=await db.prepare("SELECT c.id,c.name,c.selection_type,(SELECT group_concat(v.name, ' · ') FROM characteristic_values v WHERE v.characteristic_id=c.id ORDER BY v.id) values_text FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(p.id).all();
-     characteristicsText=(cs.results||[]).length?(cs.results||[]).map(x=>"<b>"+esc(x.name)+"</b>\n"+esc(x.values_text||"нет значений")).join("\n\n"):"характеристик пока нет";
+     characteristicsRows=(cs.results||[]).map(x=>[button(x.name,"characteristic:"+x.id)]);
      
     }
    }
@@ -113,7 +113,7 @@ async function render(t,db,s){
  }
  if(s.screen!=="projects")actions.push(...await navigationButtons(db,s));
  await screen(t,s,title,rows);
- if(showCharacteristics)await updateMessage(t,s,"characteristics", "<b>характеристики</b>\n\n"+characteristicsText,[[button("+ характеристика","characteristic_add")]]);
+ if(showCharacteristics)await updateMessage(t,s,"characteristics","<b>характеристики</b>",[...characteristicsRows,[button("+ характеристика","characteristic_add")]]);
  else await removeMessage(t,s,"characteristics");
  await updateMessage(t,s,"actions","<b>действия</b>",actions);
  await save(db,s);
