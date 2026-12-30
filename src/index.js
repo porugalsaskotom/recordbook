@@ -113,7 +113,7 @@ async function render(t,db,s){
  }
  if(s.screen!=="projects")actions.push(...await navigationButtons(db,s));
  await screen(t,s,title,rows);
- if(showCharacteristics)await updateMessage(t,s,"characteristics", "<b>характеристики</b>\n\n"+characteristicsText,[]);
+ if(showCharacteristics)await updateMessage(t,s,"characteristics", "<b>характеристики</b>\n\n"+characteristicsText,[[button("+ характеристика","characteristic_add")]]);
  else await removeMessage(t,s,"characteristics");
  await updateMessage(t,s,"actions","<b>действия</b>",actions);
  await save(db,s);
