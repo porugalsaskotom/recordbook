@@ -12,7 +12,7 @@ export const COPY = Object.freeze({
   renameObject: "✏️",
   addQuantity: "+",
   delete: "🗑",
-  confirmDelete: "🗑 удалить",
+  confirmDelete: "🗑",
   confirmDeleteCategory: "уверен? будут удалены все категории и объекты, лежащие внутри",
   confirmDeleteObject: "уверен?",
   back: "←",
