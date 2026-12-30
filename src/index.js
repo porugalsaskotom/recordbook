@@ -5,9 +5,16 @@ const esc=x=>String(x).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll
 const nameOk=x=>typeof x==="string"&&x.trim().length>0&&x.trim().length<=100;
 async function api(t,m,p){const r=await fetch(`https://api.telegram.org/bot${t}/${m}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(p)});const b=await r.json();if(!r.ok||!b.ok){if(b.description?.includes("message is not modified"))return b;throw Error(b.description||"Telegram API error");}return b;}
 const button=(text,callback_data)=>({text,callback_data});
-async function screen(t,s,text,rows=[]){return api(t,"editMessageText",{chat_id:s.chat_id,message_id:s.main_message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});}
+async function updateMessage(t,s,key,text,rows=[]){
+ const field=key+"_message_id",id=s[field];
+ if(id){try{return await api(t,"editMessageText",{chat_id:s.chat_id,message_id:id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});}catch(e){if(!String(e).includes("message to edit not found")&&!String(e).includes("message can't be edited"))throw e;}}
+ const m=await api(t,"sendMessage",{chat_id:s.chat_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
+ s[field]=m.result.message_id;return m;
+}
+async function removeMessage(t,s,key){const field=key+"_message_id",id=s[field];if(!id)return;try{await api(t,"deleteMessage",{chat_id:s.chat_id,message_id:id});}catch{}s[field]=null;}
+async function screen(t,s,text,rows=[]){return updateMessage(t,s,"main",text,rows);}
 async function state(db,chat){return db.prepare("SELECT * FROM user_state WHERE chat_id=?").bind(String(chat)).first();}
-async function save(db,s){await db.prepare(`INSERT INTO user_state(chat_id,main_message_id,actions_message_id,current_project_id,current_category_id,current_object_id,screen,selected_characteristic_id,selected_value_id,pending_action,pending_target_type,pending_target_id) VALUES(?,?,NULL,?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET main_message_id=excluded.main_message_id,current_project_id=excluded.current_project_id,current_category_id=excluded.current_category_id,current_object_id=excluded.current_object_id,screen=excluded.screen,selected_characteristic_id=excluded.selected_characteristic_id,selected_value_id=excluded.selected_value_id,pending_action=excluded.pending_action,pending_target_type=excluded.pending_target_type,pending_target_id=excluded.pending_target_id`).bind(s.chat_id,s.main_message_id,s.current_project_id??null,s.current_category_id??null,s.current_object_id??null,s.screen,s.selected_characteristic_id??null,s.selected_value_id??null,s.pending_action??null,s.pending_target_type??null,s.pending_target_id??null).run();}
+async function save(db,s){await db.prepare(`INSERT INTO user_state(chat_id,main_message_id,actions_message_id,characteristics_message_id,current_project_id,current_category_id,current_object_id,screen,selected_characteristic_id,selected_value_id,pending_action,pending_target_type,pending_target_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET main_message_id=excluded.main_message_id,actions_message_id=excluded.actions_message_id,characteristics_message_id=excluded.characteristics_message_id,current_project_id=excluded.current_project_id,current_category_id=excluded.current_category_id,current_object_id=excluded.current_object_id,screen=excluded.screen,selected_characteristic_id=excluded.selected_characteristic_id,selected_value_id=excluded.selected_value_id,pending_action=excluded.pending_action,pending_target_type=excluded.pending_target_type,pending_target_id=excluded.pending_target_id`).bind(s.chat_id,s.main_message_id??null,s.actions_message_id??null,s.characteristics_message_id??null,s.current_project_id??null,s.current_category_id??null,s.current_object_id??null,s.screen,s.selected_characteristic_id??null,s.selected_value_id??null,s.pending_action??null,s.pending_target_type??null,s.pending_target_id??null).run();}
 async function history(db,s){const x=await db.prepare("SELECT COALESCE(MAX(position),0)+1 n FROM navigation_history WHERE chat_id=?").bind(s.chat_id).first();await db.prepare("INSERT INTO navigation_history VALUES(?,?,?,?,?,?,?,?)").bind(s.chat_id,x.n,s.screen,s.current_project_id,s.current_category_id,s.current_object_id,s.selected_characteristic_id,s.selected_value_id).run();}
 async function validSnapshot(db,x){
  if(x.screen==="projects")return true;
@@ -31,29 +38,69 @@ async function goBack(db,s){
  }
 }
 async function render(t,db,s){
- const rows=[];
- if(s.screen==="projects"){const r=await db.prepare("SELECT id,name,project_type FROM projects ORDER BY id").all();for(const p of r.results||[])rows.push([button((p.project_type==="collection"?"📦 ":"🗂 ")+p.name,"project:"+p.id)]);rows.push([button("+ проект","project_add")]);return screen(t,s,"<b>проекты</b>",rows);}
- const p=await db.prepare("SELECT * FROM projects WHERE id=?").bind(s.current_project_id).first();if(!p){s.screen="projects";s.current_project_id=s.current_category_id=s.current_object_id=null;await save(db,s);return render(t,db,s);}
- if(["project","category"].includes(s.screen)){
-  let c=null;if(s.current_category_id!==null)c=await db.prepare("SELECT * FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,p.id).first();
-  if(s.current_category_id!==null&&!c){s.current_category_id=null;s.screen="project";c=null;}
-  const cats=await db.prepare("SELECT c.id,c.name,(WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=c.id UNION ALL SELECT x.id FROM categories x JOIN tree t ON x.parent_id=t.id) SELECT COALESCE(SUM(o.quantity),0) FROM tree LEFT JOIN objects o ON o.category_id=tree.id) total FROM categories c WHERE c.project_id=? AND c.parent_id IS ? ORDER BY "+(p.project_type==="collection"?"total DESC,c.name COLLATE NOCASE,c.id":"c.id")).bind(p.id,s.current_category_id).all();
-  const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
-  for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
-  for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
-  if(c){rows.push([button("✏️","category_rename")],[button("🗑 удалить","category_delete")]);}if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
-  if(c?.category_type==="objects")rows.push([button("+ объект","object_add")]);
-  if(p.project_type==="database")rows.push([button("характеристики","characteristics")]);
-  rows.push([button("← назад","back")]);let crumb="";if(c){const chain=await db.prepare("WITH RECURSIVE a(id,name,parent_id,depth) AS (SELECT id,name,parent_id,0 FROM categories WHERE id=? UNION ALL SELECT p.id,p.name,p.parent_id,a.depth+1 FROM categories p JOIN a ON a.parent_id=p.id) SELECT name FROM a WHERE depth>0 ORDER BY depth DESC").bind(c.id).all();crumb=(chain.results||[]).map(x=>x.name).join(" / ");}return screen(t,s,(crumb?esc(crumb)+"\n\n":"")+"<b>"+esc(c?.name||p.name)+"</b>",rows);
+ const rows=[],actions=[];
+ let title="<b>проекты</b>",characteristicsText="",showCharacteristics=false;
+ if(s.screen==="projects"){
+  const r=await db.prepare("SELECT id,name,project_type FROM projects ORDER BY id").all();
+  for(const p of r.results||[])rows.push([button((p.project_type==="collection"?"📦 ":"🗂 ")+p.name,"project:"+p.id)]);
+  actions.push([button("+ проект","project_add")]);
+ } else {
+  const p=await db.prepare("SELECT * FROM projects WHERE id=?").bind(s.current_project_id).first();
+  if(!p){s.screen="projects";s.current_project_id=s.current_category_id=s.current_object_id=null;return render(t,db,s);}
+  if(["project","category"].includes(s.screen)){
+   let c=null;if(s.current_category_id!==null)c=await db.prepare("SELECT * FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,p.id).first();
+   if(s.current_category_id!==null&&!c){s.current_category_id=null;s.screen="project";c=null;}
+   const cats=await db.prepare("SELECT c.id,c.name,(WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=c.id UNION ALL SELECT x.id FROM categories x JOIN tree t ON x.parent_id=t.id) SELECT COALESCE(SUM(o.quantity),0) FROM tree LEFT JOIN objects o ON o.category_id=tree.id) total FROM categories c WHERE c.project_id=? AND c.parent_id IS ? ORDER BY "+(p.project_type==="collection"?"total DESC,c.name COLLATE NOCASE,c.id":"c.id")).bind(p.id,s.current_category_id).all();
+   const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
+   for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
+   for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
+   if(!c||c.category_type==="categories")actions.push([button("+ категория","category_add")]);
+   if(c?.category_type==="objects")actions.push([button("+ объект","object_add")]);
+   if(c){actions.push([button("✏️ редактировать категорию","category_rename"),button("🗑 удалить категорию","category_delete")]);}
+   else {
+    actions.push([button("← назад","back")]);
+    showCharacteristics=p.project_type==="database";
+    if(showCharacteristics){
+     const cs=await db.prepare("SELECT c.id,c.name,c.selection_type,(SELECT group_concat(v.name, ' · ') FROM characteristic_values v WHERE v.characteristic_id=c.id ORDER BY v.id) values_text FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(p.id).all();
+     characteristicsText=(cs.results||[]).length?(cs.results||[]).map(x=>"<b>"+esc(x.name)+"</b>\n"+esc(x.values_text||"нет значений")).join("\n\n"):"характеристик пока нет";
+     actions.push([button("+ характеристика","characteristic_add")]);
+    }
+   }
+   let crumb="";if(c){const chain=await db.prepare("WITH RECURSIVE a(id,name,parent_id,depth) AS (SELECT id,name,parent_id,0 FROM categories WHERE id=? UNION ALL SELECT p.id,p.name,p.parent_id,a.depth+1 FROM categories p JOIN a ON a.parent_id=p.id) SELECT name FROM a WHERE depth>0 ORDER BY depth DESC").bind(c.id).all();crumb=(chain.results||[]).map(x=>x.name).join(" / ");}
+   title=(crumb?esc(crumb)+"\n\n":"")+"<b>"+esc(c?.name||p.name)+"</b>";
+  } else if(s.screen==="object"){
+   const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(s.current_object_id,p.id).first();
+   if(!o){s.screen="category";s.current_object_id=null;return render(t,db,s);}
+   title="<b>"+esc(o.name)+(p.project_type==="collection"?" · "+o.quantity:"")+"</b>";
+   if(p.project_type==="collection")actions.push([button("+ количество","quantity_add")]);
+   else actions.push([button("значения характеристик","object_values")]);
+   actions.push([button("✏️ редактировать объект","object_rename"),button("🗑 удалить объект","object_delete")],[button("← назад","back")]);
+  } else if(s.screen==="object_values"){
+   const cs=await db.prepare("SELECT c.id,c.name,(SELECT group_concat(v.name, ', ') FROM object_characteristic_values x JOIN characteristic_values v ON v.id=x.characteristic_value_id WHERE x.object_id=? AND x.characteristic_id=c.id) chosen FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(s.current_object_id,p.id).all();
+   title="<b>характеристики объекта</b>";for(const c of cs.results||[])rows.push([button(c.name+(c.chosen?" · "+c.chosen:""),"object_char:"+c.id)]);actions.push([button("← назад","back")]);
+  } else if(s.screen==="object_value_choices"){
+   const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();
+   if(!c){s.screen="object_values";return render(t,db,s);}
+   const vs=await db.prepare("SELECT v.id,v.name,EXISTS(SELECT 1 FROM object_characteristic_values x WHERE x.object_id=? AND x.characteristic_value_id=v.id) selected FROM characteristic_values v WHERE v.characteristic_id=? ORDER BY v.id").bind(s.current_object_id,c.id).all();
+   title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button((v.selected?"✓ ":"")+v.name,"assign_value:"+v.id)]);actions.push([button("← назад","back")]);
+  } else if(s.screen==="characteristics"){
+   title="<b>характеристики</b>";actions.push([button("+ характеристика","characteristic_add")],[button("← назад","back")]);
+  } else if(s.screen==="characteristic"){
+   const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();
+   if(!c){s.screen="project";s.current_category_id=null;return render(t,db,s);}
+   const vs=await db.prepare("SELECT * FROM characteristic_values WHERE characteristic_id=? ORDER BY id").bind(c.id).all();
+   title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button(v.name,"value:"+v.id)]);
+   actions.push([button("+ значение","value_add")],[button("🗑 удалить характеристику","characteristic_delete")],[button("← назад","back")]);
+  }
  }
- if(s.screen==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(s.current_object_id,p.id).first();if(!o){s.screen="category";s.current_object_id=null;await save(db,s);return render(t,db,s);}if(p.project_type==="collection")rows.push([button("+ количество","quantity_add")]);else rows.push([button("значения характеристик","object_values")]);rows.push([button("✏️","object_rename")],[button("🗑 удалить","object_delete")],[button("← назад","back")]);return screen(t,s,"<b>"+esc(o.name)+(p.project_type==="collection"?" · "+o.quantity:"")+"</b>",rows);}
- if(s.screen==="object_values"){const cs=await db.prepare("SELECT c.id,c.name,(SELECT group_concat(v.name, ', ') FROM object_characteristic_values x JOIN characteristic_values v ON v.id=x.characteristic_value_id WHERE x.object_id=? AND x.characteristic_id=c.id) chosen FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(s.current_object_id,p.id).all();for(const c of cs.results||[])rows.push([button(c.name+(c.chosen?" · "+c.chosen:""),"object_char:"+c.id)]);rows.push([button("← назад","back")]);return screen(t,s,"<b>характеристики объекта</b>",rows);}
- if(s.screen==="object_value_choices"){const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();if(!c){s.screen="object_values";await save(db,s);return render(t,db,s);}const vs=await db.prepare("SELECT v.id,v.name,EXISTS(SELECT 1 FROM object_characteristic_values x WHERE x.object_id=? AND x.characteristic_value_id=v.id) selected FROM characteristic_values v WHERE v.characteristic_id=? ORDER BY v.id").bind(s.current_object_id,c.id).all();for(const v of vs.results||[])rows.push([button((v.selected?"✓ ":"")+v.name,"assign_value:"+v.id)]);rows.push([button("← назад","back")]);return screen(t,s,"<b>"+esc(c.name)+"</b>",rows);}
- if(s.screen==="characteristics"){const cs=await db.prepare("SELECT * FROM characteristics WHERE project_id=? ORDER BY id").bind(p.id).all();for(const c of cs.results||[])rows.push([button(c.name,"characteristic:"+c.id)]);rows.push([button("+ характеристика","characteristic_add")],[button("← назад","back")]);return screen(t,s,"<b>характеристики</b>",rows);}
- if(s.screen==="characteristic"){const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();if(!c){s.screen="characteristics";await save(db,s);return render(t,db,s);}const vs=await db.prepare("SELECT * FROM characteristic_values WHERE characteristic_id=? ORDER BY id").bind(c.id).all();for(const v of vs.results||[])rows.push([button(v.name,"value:"+v.id)]);rows.push([button("+ значение","value_add")],[button("🗑 удалить характеристику","characteristic_delete")],[button("← назад","back")]);return screen(t,s,"<b>"+esc(c.name)+"</b>",rows);}
+ await screen(t,s,title,rows);
+ if(showCharacteristics)await updateMessage(t,s,"characteristics", "<b>характеристики</b>\n\n"+characteristicsText,[]);
+ else await removeMessage(t,s,"characteristics");
+ await updateMessage(t,s,"actions","<b>действия</b>",actions);
+ await save(db,s);
 }
 async function ask(t,db,s,action,targetType,targetId,text){s.pending_action=action;s.pending_target_type=targetType;s.pending_target_id=targetId;await save(db,s);return screen(t,s,text,[[button("← отмена","cancel")]]);}
-async function start(t,db,chat){let s=await state(db,chat);if(!s){const m=await api(t,"sendMessage",{chat_id:chat,text:"проекты"});s={chat_id:String(chat),main_message_id:m.result.message_id,screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null};}else Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null});await save(db,s);await render(t,db,s);}
+async function start(t,db,chat){let s=await state(db,chat);if(!s){const m=await api(t,"sendMessage",{chat_id:chat,text:"проекты"});s={chat_id:String(chat),main_message_id:m.result.message_id,actions_message_id:null,characteristics_message_id:null,screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null};}else Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null});await save(db,s);await render(t,db,s);}
 async function textInput(t,db,m){
  const s=await state(db,m.chat.id);if(!s?.pending_action)return;
  const a=s.pending_action,v=m.text.trim(),id=s.pending_target_id;
@@ -82,7 +129,7 @@ async function textInput(t,db,m){
  }
  s.pending_action=s.pending_target_type=s.pending_target_id=null;await save(db,s);await render(t,db,s);try{await api(t,"deleteMessage",{chat_id:m.chat.id,message_id:m.message_id});}catch{}
 }
-async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_query_id:q.id});}catch{}const s=await state(db,q.message.chat.id);if(!s||s.main_message_id!==q.message.message_id)return;const [a,v]=String(q.data).split(":"),id=Number(v);
+async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_query_id:q.id});}catch{}const s=await state(db,q.message.chat.id);if(!s||![s.main_message_id,s.actions_message_id,s.characteristics_message_id].includes(q.message.message_id))return;const [a,v]=String(q.data).split(":"),id=Number(v);
  if(a==="back"){s.pending_action=s.pending_target_type=s.pending_target_id=null;await goBack(db,s);await save(db,s);return render(t,db,s);}if(a==="cancel"){s.pending_action=s.pending_target_type=s.pending_target_id=null;await save(db,s);return render(t,db,s);}
  if(a==="project"){const p=await db.prepare("SELECT id FROM projects WHERE id=?").bind(id).first();if(!p)return;s.current_project_id=id;s.current_category_id=s.current_object_id=null;s.screen="project";await history(db,s);}
  else if(a==="category"){const c=await db.prepare("SELECT id FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.current_category_id=id;s.screen="category";await history(db,s);}
