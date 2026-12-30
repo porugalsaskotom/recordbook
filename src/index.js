@@ -24,8 +24,8 @@ async function navigationButtons(db,s){
   if(x.screen==="characteristics")return "характеристики";
   return "предыдущий экран";
  };
- if(snapshots[0])rows.push([button("← "+await label(snapshots[0]),"back:1")]);
- if(snapshots[1])rows.push([button("← "+await label(snapshots[1]),"back:2")]);
+ if(snapshots[0]&&snapshots[0].screen!=="projects")rows.push([button("← "+await label(snapshots[0]),"back:1")]);
+ if(snapshots[1]&&snapshots[1].screen!=="projects")rows.push([button("← "+await label(snapshots[1]),"back:2")]);
  if(s.screen!=="projects")rows.push([button("← к проектам","back:projects")]);
  return rows;
 }
