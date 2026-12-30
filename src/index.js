@@ -1,820 +1,201 @@
 import { COPY } from "./copy.js";
-
-const WEBHOOK_PATH = "/webhook";
-const OWNER_ID = "OWNER_TELEGRAM_ID";
-const UPDATE_LEASE_SECONDS = 300;
-const UPDATE_RETENTION_SECONDS = 30 * 24 * 60 * 60;
-const MAX_NAME_LENGTH = 100;
-const MAX_QUANTITY = Number.MAX_SAFE_INTEGER;
-
-function response(status, body) {
-  return new Response(body, { status });
+const OWNER_ID="OWNER_TELEGRAM_ID", PATH="/webhook", LEASE=300, MAX=Number.MAX_SAFE_INTEGER;
+const res=(s,t)=>new Response(t,{status:s});
+const esc=x=>String(x).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const nameOk=x=>typeof x==="string"&&x.trim().length>0&&x.trim().length<=100;
+async function api(t,m,p){const r=await fetch(`https://api.telegram.org/bot${t}/${m}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(p)});const b=await r.json();if(!r.ok||!b.ok){if(b.description?.includes("message is not modified"))return b;throw Error(b.description||"Telegram API error");}return b;}
+const button=(text,callback_data)=>({text,callback_data});
+async function updateMessage(t,s,key,text,rows=[]){
+ const field=key+"_message_id",id=s[field];
+ if(id){try{return await api(t,"editMessageText",{chat_id:s.chat_id,message_id:id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});}catch(e){if(!String(e).includes("message to edit not found")&&!String(e).includes("message can't be edited"))throw e;}}
+ const m=await api(t,"sendMessage",{chat_id:s.chat_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
+ s[field]=m.result.message_id;return m;
 }
-
-function isStartCommand(text) {
-  const command = text.trim().split(/\s+/, 1)[0];
-  return command === "/start" || command === "/start@recordbook_bujhm_bot";
+async function removeMessage(t,s,key){const field=key+"_message_id",id=s[field];if(!id)return;try{await api(t,"deleteMessage",{chat_id:s.chat_id,message_id:id});}catch{}s[field]=null;}
+async function screen(t,s,text,rows=[]){return updateMessage(t,s,"main",text,rows);}
+async function state(db,chat){return db.prepare("SELECT * FROM user_state WHERE chat_id=?").bind(String(chat)).first();}
+async function save(db,s){await db.prepare(`INSERT INTO user_state(chat_id,main_message_id,actions_message_id,characteristics_message_id,current_project_id,current_category_id,current_object_id,screen,selected_characteristic_id,selected_value_id,pending_action,pending_target_type,pending_target_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET main_message_id=excluded.main_message_id,actions_message_id=excluded.actions_message_id,characteristics_message_id=excluded.characteristics_message_id,current_project_id=excluded.current_project_id,current_category_id=excluded.current_category_id,current_object_id=excluded.current_object_id,screen=excluded.screen,selected_characteristic_id=excluded.selected_characteristic_id,selected_value_id=excluded.selected_value_id,pending_action=excluded.pending_action,pending_target_type=excluded.pending_target_type,pending_target_id=excluded.pending_target_id`).bind(s.chat_id,s.main_message_id??null,s.actions_message_id??null,s.characteristics_message_id??null,s.current_project_id??null,s.current_category_id??null,s.current_object_id??null,s.screen,s.selected_characteristic_id??null,s.selected_value_id??null,s.pending_action??null,s.pending_target_type??null,s.pending_target_id??null).run();}
+async function history(db,s){const x=await db.prepare("SELECT COALESCE(MAX(position),0)+1 n FROM navigation_history WHERE chat_id=?").bind(s.chat_id).first();await db.prepare("INSERT INTO navigation_history VALUES(?,?,?,?,?,?,?,?)").bind(s.chat_id,x.n,s.screen,s.current_project_id,s.current_category_id,s.current_object_id,s.selected_characteristic_id,s.selected_value_id).run();}
+async function validSnapshot(db,x){
+ if(x.screen==="projects")return true;
+ if(!x.project_id||!await db.prepare("SELECT 1 FROM projects WHERE id=?").bind(x.project_id).first())return false;
+ if(["project","category"].includes(x.screen))return x.screen==="project"?x.category_id==null:!!(x.category_id&&await db.prepare("SELECT 1 FROM categories WHERE id=? AND project_id=?").bind(x.category_id,x.project_id).first());
+ if(["object","object_values","object_value_choices"].includes(x.screen)){
+  if(!x.object_id||!await db.prepare("SELECT 1 FROM objects WHERE id=? AND project_id=?").bind(x.object_id,x.project_id).first())return false;
+  if(x.screen==="object_value_choices")return !!(x.characteristic_id&&await db.prepare("SELECT 1 FROM characteristics WHERE id=? AND project_id=?").bind(x.characteristic_id,x.project_id).first());
+  return true;
+ }
+ if(["characteristics","characteristic"].includes(x.screen))return x.screen==="characteristics"||!!(x.characteristic_id&&await db.prepare("SELECT 1 FROM characteristics WHERE id=? AND project_id=?").bind(x.characteristic_id,x.project_id).first());
+ return false;
 }
-
-function isDiagnosticsCommand(text) {
-  const command = text.trim().split(/\s+/, 1)[0];
-  return command === "/diagnostics" || command === "/diagnostics@recordbook_bujhm_bot";
+async function goBack(db,s){
+ while(true){
+  const x=await db.prepare("SELECT * FROM navigation_history WHERE chat_id=? ORDER BY position DESC LIMIT 1").bind(s.chat_id).first();
+  if(!x){Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null});return;}
+  await db.prepare("DELETE FROM navigation_history WHERE chat_id=? AND position=?").bind(s.chat_id,x.position).run();
+  if(!await validSnapshot(db,x))continue;
+  Object.assign(s,{screen:x.screen,current_project_id:x.project_id,current_category_id:x.category_id,current_object_id:x.object_id,selected_characteristic_id:x.characteristic_id,selected_value_id:x.value_id});return;
+ }
 }
-
-async function sendWebhookDiagnostics(token, chatId) {
-  try {
-    const info = (await telegram(token, "getWebhookInfo", {})).result;
-    const webhookUrl = info.url
-      ? (() => {
-          try {
-            const parsed = new URL(info.url);
-            return parsed.origin + parsed.pathname;
-          } catch {
-            return "установлен (адрес не удалось разобрать)";
-          }
-        })()
-      : "не установлен";
-    const lines = [
-      "<b>диагностика webhook</b>",
-      "адрес: " + escapeHtml(webhookUrl),
-      "ожидают обработки: " + Number(info.pending_update_count || 0),
-      "последняя ошибка: " + (info.last_error_message ? escapeHtml(info.last_error_message) : "нет"),
-      "время последней ошибки: " + (info.last_error_date ? new Date(info.last_error_date * 1000).toISOString() : "нет"),
-      "ip: " + (info.ip_address ? escapeHtml(info.ip_address) : "не указан"),
-      "максимум соединений: " + (info.max_connections ?? "не указано"),
-      "типы обновлений: " + escapeHtml((info.allowed_updates || []).join(", ") || "по умолчанию")
-    ];
-    await telegram(token, "sendMessage", {
-      chat_id: chatId,
-      text: lines.join("\\n"),
-      parse_mode: "HTML"
-    });
-  } catch (error) {
-    await telegram(token, "sendMessage", {
-      chat_id: chatId,
-      text: "Не удалось получить статус webhook: " + escapeHtml(error instanceof Error ? error.message : String(error)),
-      parse_mode: "HTML"
-    });
-  }
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-async function telegram(token, method, payload) {
-  const result = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-
-  let body;
-  try {
-    body = await result.json();
-  } catch {
-    throw new Error("Telegram returned invalid JSON");
-  }
-
-  if (!result.ok || body.ok !== true) {
-    if (body.description?.startsWith("Bad Request: message is not modified")) return body;
-    throw new Error(body.description || "Telegram API request failed");
-  }
-
-  return body;
-}
-
-async function claimUpdate(db, updateId) {
-  await db.prepare(
-    "DELETE FROM telegram_updates WHERE state = 'processed' AND completed_at < unixepoch() - ?"
-  ).bind(UPDATE_RETENTION_SECONDS).run();
-
-  const claimed = await db.prepare(
-    `INSERT INTO telegram_updates (update_id, state, lease_until, completed_at)
-     VALUES (?, 'processing', unixepoch() + ?, NULL)
-     ON CONFLICT (update_id) DO UPDATE SET
-       state = 'processing',
-       lease_until = excluded.lease_until,
-       completed_at = NULL
-     WHERE telegram_updates.state = 'processing'
-       AND telegram_updates.lease_until <= unixepoch()
-     RETURNING update_id`
-  ).bind(updateId, UPDATE_LEASE_SECONDS).first();
-
-  if (claimed) return "claimed";
-
-  const existing = await db.prepare(
-    "SELECT state FROM telegram_updates WHERE update_id = ?"
-  ).bind(updateId).first();
-
-  return existing?.state === "processed" ? "processed" : "busy";
-}
-
-async function completeUpdate(db, updateId) {
-  const result = await db.prepare(
-    `UPDATE telegram_updates
-     SET state = 'processed', lease_until = 0, completed_at = unixepoch()
-     WHERE update_id = ? AND state = 'processing'`
-  ).bind(updateId).run();
-
-  return result.meta.changes === 1;
-}
-
-async function releaseUpdate(db, updateId) {
-  await db.prepare(
-    "DELETE FROM telegram_updates WHERE update_id = ? AND state = 'processing'"
-  ).bind(updateId).run();
-}
-
-async function getState(db) {
-  return db.prepare("SELECT * FROM bot_state WHERE id = 1").first();
-}
-
-async function saveState(db, state) {
-  await db.prepare(
-    `INSERT INTO bot_state
-       (id, chat_id, message_id, actions_message_id, current_category_id, pending_action, pending_target_id)
-     VALUES (1, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET
-       chat_id = excluded.chat_id,
-       message_id = excluded.message_id,
-       actions_message_id = excluded.actions_message_id,
-       current_category_id = excluded.current_category_id,
-       pending_action = excluded.pending_action,
-       pending_target_id = excluded.pending_target_id`
-  ).bind(
-    String(state.chat_id),
-    state.message_id,
-    state.actions_message_id ?? null,
-    state.current_category_id ?? null,
-    state.pending_action ?? null,
-    state.pending_target_id ?? null
-  ).run();
-}
-
-async function editMessage(token, state, messageId, text, keyboard = []) {
-  await telegram(token, "editMessageText", {
-    chat_id: state.chat_id,
-    message_id: messageId,
-    text,
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: keyboard }
-  });
-}
-
-async function editScreen(token, state, text, keyboard = []) {
-  return editMessage(token, state, state.message_id, text, keyboard);
-}
-
-async function ensureActionsMessage(token, state, db) {
-  if (state.actions_message_id) return;
-  const sent = await telegram(token, "sendMessage", {
-    chat_id: state.chat_id,
-    text: `<b>${COPY.actions}</b>`
-  });
-  state.actions_message_id = sent.result.message_id;
-  await saveState(db, state);
-}
-
-async function editActions(token, state, keyboard = [], text = `<b>${COPY.actions}</b>`) {
-  await editMessage(token, state, state.actions_message_id, text, keyboard);
-}
-
-async function showRoot(token, state, db) {
-  state.current_category_id = null;
-  state.pending_action = null;
-  state.pending_target_id = null;
-  await saveState(db, state);
-  await renderCategory(token, state, db, null);
-}
-
-async function getNavigationTargets(db, categoryId, includeCurrent = false) {
-  if (categoryId === null || categoryId === undefined) return [];
-
-  const result = await db.prepare(
-    `WITH RECURSIVE ancestors(id, name, parent_id, depth) AS (
-       SELECT id, name, parent_id, 0 FROM categories WHERE id = ?
-       UNION ALL
-       SELECT parent.id, parent.name, parent.parent_id, ancestors.depth + 1
-       FROM categories parent
-       JOIN ancestors ON ancestors.parent_id = parent.id
-     )
-     SELECT id, name, depth FROM ancestors ORDER BY depth ASC`
-  ).bind(categoryId).all();
-
-  return (result.results || [])
-    .filter(item => includeCurrent || item.depth > 0)
-    .map(item => ({ id: item.id, name: item.name }));
-}
-
-async function renderCategory(token, state, db, categoryId) {
-  let title = COPY.title;
-  let categoryType = "mixed";
-  const isRoot = categoryId === null || categoryId === undefined;
-
-  if (!isRoot) {
-    const category = await db.prepare(
-      "SELECT id, name, parent_id, category_type FROM categories WHERE id = ?"
-    ).bind(categoryId).first();
-    if (!category) {
-      await showRoot(token, state, db);
-      return;
+async function render(t,db,s){
+ const rows=[],actions=[];
+ let title="<b>проекты</b>",characteristicsText="",showCharacteristics=false;
+ if(s.screen==="projects"){
+  const r=await db.prepare("SELECT id,name,project_type FROM projects ORDER BY id").all();
+  for(const p of r.results||[])rows.push([button((p.project_type==="collection"?"📦 ":"🗂 ")+p.name,"project:"+p.id)]);
+  actions.push([button("+ проект","project_add")]);
+ } else {
+  const p=await db.prepare("SELECT * FROM projects WHERE id=?").bind(s.current_project_id).first();
+  if(!p){s.screen="projects";s.current_project_id=s.current_category_id=s.current_object_id=null;return render(t,db,s);}
+  if(["project","category"].includes(s.screen)){
+   let c=null;if(s.current_category_id!==null)c=await db.prepare("SELECT * FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,p.id).first();
+   if(s.current_category_id!==null&&!c){s.current_category_id=null;s.screen="project";c=null;}
+   const cats=await db.prepare("SELECT c.id,c.name,(WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=c.id UNION ALL SELECT x.id FROM categories x JOIN tree t ON x.parent_id=t.id) SELECT COALESCE(SUM(o.quantity),0) FROM tree LEFT JOIN objects o ON o.category_id=tree.id) total FROM categories c WHERE c.project_id=? AND c.parent_id IS ? ORDER BY "+(p.project_type==="collection"?"total DESC,c.name COLLATE NOCASE,c.id":"c.id")).bind(p.id,s.current_category_id).all();
+   const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
+   for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
+   for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
+   if(!c||c.category_type==="categories")actions.push([button("+ категория","category_add")]);
+   if(c?.category_type==="objects")actions.push([button("+ объект","object_add")]);
+   if(c){actions.push([button("✏️ редактировать категорию","category_rename"),button("🗑 удалить категорию","category_delete")]);}
+   else {
+    actions.push([button("← назад","back")]);
+    showCharacteristics=p.project_type==="database";
+    if(showCharacteristics){
+     const cs=await db.prepare("SELECT c.id,c.name,c.selection_type,(SELECT group_concat(v.name, ' · ') FROM characteristic_values v WHERE v.characteristic_id=c.id ORDER BY v.id) values_text FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(p.id).all();
+     characteristicsText=(cs.results||[]).length?(cs.results||[]).map(x=>"<b>"+esc(x.name)+"</b>\n"+esc(x.values_text||"нет значений")).join("\n\n"):"характеристик пока нет";
+     actions.push([button("+ характеристика","characteristic_add")]);
     }
-    state.current_category_id = category.id;
-    categoryType = category.category_type || "mixed";
-    const total = await db.prepare(
-      "WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id = ? UNION ALL SELECT child.id FROM categories child JOIN tree ON child.parent_id = tree.id) SELECT COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id"
-    ).bind(category.id).first();
-    title = category.name + (total.quantity > 0 ? " · " + total.quantity : "");
-  } else {
-    state.current_category_id = null;
+   }
+   let crumb="";if(c){const chain=await db.prepare("WITH RECURSIVE a(id,name,parent_id,depth) AS (SELECT id,name,parent_id,0 FROM categories WHERE id=? UNION ALL SELECT p.id,p.name,p.parent_id,a.depth+1 FROM categories p JOIN a ON a.parent_id=p.id) SELECT name FROM a WHERE depth>0 ORDER BY depth DESC").bind(c.id).all();crumb=(chain.results||[]).map(x=>x.name).join(" / ");}
+   title=(crumb?esc(crumb)+"\n\n":"")+"<b>"+esc(c?.name||p.name)+"</b>";
+  } else if(s.screen==="object"){
+   const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(s.current_object_id,p.id).first();
+   if(!o){s.screen="category";s.current_object_id=null;return render(t,db,s);}
+   title="<b>"+esc(o.name)+(p.project_type==="collection"?" · "+o.quantity:"")+"</b>";
+   if(p.project_type==="collection")actions.push([button("+ количество","quantity_add")]);
+   else actions.push([button("значения характеристик","object_values")]);
+   actions.push([button("✏️ редактировать объект","object_rename"),button("🗑 удалить объект","object_delete")],[button("← назад","back")]);
+  } else if(s.screen==="object_values"){
+   const cs=await db.prepare("SELECT c.id,c.name,(SELECT group_concat(v.name, ', ') FROM object_characteristic_values x JOIN characteristic_values v ON v.id=x.characteristic_value_id WHERE x.object_id=? AND x.characteristic_id=c.id) chosen FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(s.current_object_id,p.id).all();
+   title="<b>характеристики объекта</b>";for(const c of cs.results||[])rows.push([button(c.name+(c.chosen?" · "+c.chosen:""),"object_char:"+c.id)]);actions.push([button("← назад","back")]);
+  } else if(s.screen==="object_value_choices"){
+   const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();
+   if(!c){s.screen="object_values";return render(t,db,s);}
+   const vs=await db.prepare("SELECT v.id,v.name,EXISTS(SELECT 1 FROM object_characteristic_values x WHERE x.object_id=? AND x.characteristic_value_id=v.id) selected FROM characteristic_values v WHERE v.characteristic_id=? ORDER BY v.id").bind(s.current_object_id,c.id).all();
+   title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button((v.selected?"✓ ":"")+v.name,"assign_value:"+v.id)]);actions.push([button("← назад","back")]);
+  } else if(s.screen==="characteristics"){
+   title="<b>характеристики</b>";actions.push([button("+ характеристика","characteristic_add")],[button("← назад","back")]);
+  } else if(s.screen==="characteristic"){
+   const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();
+   if(!c){s.screen="project";s.current_category_id=null;return render(t,db,s);}
+   const vs=await db.prepare("SELECT * FROM characteristic_values WHERE characteristic_id=? ORDER BY id").bind(c.id).all();
+   title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button(v.name,"value:"+v.id)]);
+   actions.push([button("+ значение","value_add")],[button("🗑 удалить характеристику","characteristic_delete")],[button("← назад","back")]);
   }
-
-  state.pending_action = null;
-  state.pending_target_id = null;
-
-  const [categories, objects] = await Promise.all([
-    db.prepare(
-      "WITH RECURSIVE tree(root_id, id) AS (SELECT id, id FROM categories UNION ALL SELECT tree.root_id, child.id FROM categories child JOIN tree ON child.parent_id = tree.id), totals AS (SELECT tree.root_id, COALESCE(SUM(objects.quantity), 0) AS quantity FROM tree LEFT JOIN objects ON objects.category_id = tree.id GROUP BY tree.root_id) SELECT categories.id, categories.name, COALESCE(totals.quantity, 0) AS quantity FROM categories LEFT JOIN totals ON totals.root_id = categories.id WHERE categories.parent_id IS ? ORDER BY categories.name COLLATE NOCASE, categories.id"
-    ).bind(categoryId ?? null).all(),
-    db.prepare(
-      "SELECT id, name, quantity FROM objects WHERE category_id IS ? ORDER BY name COLLATE NOCASE, id"
-    ).bind(categoryId ?? null).all()
+ }
+ await screen(t,s,title,rows);
+ if(showCharacteristics)await updateMessage(t,s,"characteristics", "<b>характеристики</b>\n\n"+characteristicsText,[]);
+ else await removeMessage(t,s,"characteristics");
+ await updateMessage(t,s,"actions","<b>действия</b>",actions);
+ await save(db,s);
+}
+async function ask(t,db,s,action,targetType,targetId,text){s.pending_action=action;s.pending_target_type=targetType;s.pending_target_id=targetId;await updateMessage(t,s,"actions","<b>действия</b>\\n"+text,[[button("← отмена","cancel")]]);await save(db,s);}
+async function start(t,db,chat){let s=await state(db,chat);if(!s){const m=await api(t,"sendMessage",{chat_id:chat,text:"проекты"});s={chat_id:String(chat),main_message_id:m.result.message_id,actions_message_id:null,characteristics_message_id:null,screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null};}else Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null});await save(db,s);await render(t,db,s);}
+async function textInput(t,db,m){
+ const s=await state(db,m.chat.id);if(!s?.pending_action)return;
+ const a=s.pending_action,v=m.text.trim(),id=s.pending_target_id;
+ const target=s.pending_target_type==="category"?"categories":s.pending_target_type==="object"?"objects":null;
+ if(target){
+  const row=await db.prepare(`SELECT id FROM ${target} WHERE id=? AND project_id=?`).bind(id,s.current_project_id).first();
+  if(!row){s.pending_action=s.pending_target_type=s.pending_target_id=null;await save(db,s);return render(t,db,s);}
+ }
+ if(a==="quantity_add"){const n=Number(v);if(!/^\d+$/.test(v)||!Number.isSafeInteger(n)||n<1)return ask(t,db,s,a,"object",id,COPY.invalidQuantity);await db.prepare("UPDATE objects SET quantity=quantity+? WHERE id=? AND project_id=? AND quantity<=?").bind(n,id,s.current_project_id,MAX-n).run();}
+ else {if(!nameOk(v))return ask(t,db,s,a,s.pending_target_type,id,COPY.invalidName);
+ if(a==="project_add"){await db.prepare("INSERT INTO projects(name,project_type) VALUES(?,?)").bind(v,s.pending_target_type).run();}
+ if(a==="category_add"){
+  if(s.current_category_id!==null){const parent=await db.prepare("SELECT category_type FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,s.current_project_id).first();if(!parent||parent.category_type!=="categories")throw Error("category does not accept child categories");}
+  await db.prepare("INSERT INTO categories(project_id,parent_id,name,category_type) VALUES(?,?,?,?)").bind(s.current_project_id,s.current_category_id,v,s.pending_target_type).run();
+ }
+ if(a==="object_add"){
+  const p=await db.prepare("SELECT project_type FROM projects WHERE id=?").bind(s.current_project_id).first();
+  if(!p)throw Error("project no longer exists");
+  if(s.current_category_id!==null){const parent=await db.prepare("SELECT category_type FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,s.current_project_id).first();if(!parent||parent.category_type!=="objects")throw Error("category does not accept objects");}
+  await db.prepare("INSERT INTO objects(project_id,category_id,name,quantity) VALUES(?,?,?,?)").bind(s.current_project_id,s.current_category_id,v,p.project_type==="collection"?1:null).run();
+ }
+ if(a==="category_rename")await db.prepare("UPDATE categories SET name=? WHERE id=? AND project_id=?").bind(v,id,s.current_project_id).run();
+ if(a==="object_rename")await db.prepare("UPDATE objects SET name=? WHERE id=? AND project_id=?").bind(v,id,s.current_project_id).run();
+ if(a==="characteristic_add")await db.prepare("INSERT INTO characteristics(project_id,name,selection_type) VALUES(?,?,?)").bind(s.current_project_id,v,s.pending_target_type).run();
+ if(a==="value_add")await db.prepare("INSERT INTO characteristic_values(project_id,characteristic_id,name) VALUES(?,?,?)").bind(s.current_project_id,s.selected_characteristic_id,v).run();
+ }
+ s.pending_action=s.pending_target_type=s.pending_target_id=null;await save(db,s);await render(t,db,s);try{await api(t,"deleteMessage",{chat_id:m.chat.id,message_id:m.message_id});}catch{}
+}
+async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_query_id:q.id});}catch{}const s=await state(db,q.message.chat.id);if(!s||![s.main_message_id,s.actions_message_id,s.characteristics_message_id].includes(q.message.message_id))return;const [a,v]=String(q.data).split(":"),id=Number(v);
+ if(a==="back"){s.pending_action=s.pending_target_type=s.pending_target_id=null;await goBack(db,s);await save(db,s);return render(t,db,s);}if(a==="cancel"){s.pending_action=s.pending_target_type=s.pending_target_id=null;await save(db,s);return render(t,db,s);}
+ if(a==="project"){const p=await db.prepare("SELECT id FROM projects WHERE id=?").bind(id).first();if(!p)return;s.current_project_id=id;s.current_category_id=s.current_object_id=null;s.screen="project";await history(db,s);}
+ else if(a==="category"){const c=await db.prepare("SELECT id FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.current_category_id=id;s.screen="category";await history(db,s);}
+ else if(a==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!o)return;s.current_object_id=id;s.current_category_id=o.category_id;s.screen="object";await history(db,s);}
+ else if(a==="project_add")return updateMessage(t,s,"actions","<b>действия</b>\\nвыбери тип проекта",[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")],[button("← отмена","cancel")]]);
+ else if(a==="project_type"){if(!["collection","database"].includes(v))return render(t,db,s);return ask(t,db,s,"project_add",v,"new","введи название проекта");}
+ else if(a==="category_rename")return ask(t,db,s,"category_rename","category",s.current_category_id,COPY.promptRename);
+ else if(a==="category_delete"){s.pending_action="category_delete";s.pending_target_type="category";s.pending_target_id=s.current_category_id;await save(db,s);return updateMessage(t,s,"actions","<b>действия</b>\\n"+COPY.confirmDeleteCategory,[[button(COPY.confirmDelete,"category_delete_yes")],[button("← отмена","cancel")]]);}
+ else if(a==="category_delete_yes"){
+  if(s.pending_action!=="category_delete"||s.pending_target_type!=="category"||!s.pending_target_id)return;
+  const c=await db.prepare("SELECT parent_id FROM categories WHERE id=? AND project_id=?").bind(s.pending_target_id,s.current_project_id).first();if(!c)return;
+  const id=s.pending_target_id;
+  await db.batch([
+   db.prepare("UPDATE user_state SET current_category_id=NULL,current_object_id=NULL,selected_characteristic_id=NULL,selected_value_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
+   db.prepare("DELETE FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id)
   ]);
-
-  const entries = [
-    ...(categories.results || []).map(item => ({ id: item.id, name: item.name, quantity: item.quantity, type: "category" })),
-    ...(objects.results || []).map(item => ({ id: item.id, name: item.name, quantity: item.quantity, type: "object" }))
-  ];
-  entries.sort((a, b) =>
-    b.quantity - a.quantity ||
-    a.name.localeCompare(b.name, "ru") ||
-    a.type.localeCompare(b.type)
-  );
-
-  const contentKeyboard = entries.map(item => [{
-    text: `${item.type === "category" ? "📁 " : ""}${item.name.length > 48 ? item.name.slice(0, 47) + "…" : item.name}${item.quantity > 0 ? " · " + item.quantity : ""}`,
-    callback_data: `${item.type === "category" ? "open_c" : "open_o"}:${item.id}`
-  }]);
-
-  if (isRoot) {
-    contentKeyboard.push([{ text: COPY.add, callback_data: "add_c" }]);
-    if (state.actions_message_id) {
-      try {
-        await telegram(token, "deleteMessage", {
-          chat_id: state.chat_id,
-          message_id: state.actions_message_id
-        });
-      } catch {
-        // Telegram cannot delete messages older than 48 hours. Remove their
-        // controls and visible text so an obsolete actions panel is inert.
-        try {
-          await editMessage(token, state, state.actions_message_id, "\u200b", []);
-        } catch {
-          // A stale actions message must not block the root screen.
-        }
-      }
-      state.actions_message_id = null;
-    }
-    await saveState(db, state);
-    await editScreen(token, state, `<b>${escapeHtml(title)}</b>`, contentKeyboard);
-    return;
-  }
-
-  const screenText = `<b>${escapeHtml(title)}</b>`;
-  if (categoryType === "categories") {
-    contentKeyboard.push([{ text: COPY.add, callback_data: "add_c" }]);
-  } else if (categoryType === "objects") {
-    contentKeyboard.push([{ text: COPY.add, callback_data: "add_o" }]);
-  } else if (categoryType === "mixed") {
-    contentKeyboard.push([{ text: COPY.addCategory, callback_data: "add_c" }]);
-    contentKeyboard.push([{ text: COPY.addObject, callback_data: "add_o" }]);
-  }
-
-  const navigation = await getNavigationTargets(db, categoryId);
-  const navigationKeyboard = navigation.map(target => [{
-    text: `← ${target.name}`,
-    callback_data: `nav:${target.id}`
-  }]);
-  navigationKeyboard.push([{ text: COPY.back, callback_data: "nav:root" }]);
-
-  const actionsKeyboard = [
-    [{ text: COPY.renameCategory, callback_data: `rename_c:${categoryId}` }],
-    [{ text: COPY.delete, callback_data: `delete_c:${categoryId}` }],
-    ...navigationKeyboard
-  ];
-
-  await ensureActionsMessage(token, state, db);
-  await saveState(db, state);
-  await editScreen(token, state, screenText, contentKeyboard);
-  await editActions(token, state, actionsKeyboard);
-}
-
-async function renderObject(token, state, db, objectId) {
-  const object = await db.prepare(
-    "SELECT id, name, quantity, category_id FROM objects WHERE id = ?"
-  ).bind(objectId).first();
-  if (!object) {
-    await renderCategory(token, state, db, state.current_category_id);
-    return;
-  }
-
-  await ensureActionsMessage(token, state, db);
-  state.current_category_id = object.category_id;
-  const screenText = `<b>${escapeHtml(object.name)}${object.quantity > 0 ? " · " + object.quantity : ""}</b>`;
-  const navigation = await getNavigationTargets(db, object.category_id, true);
-  const navigationKeyboard = navigation.map(target => [{
-    text: `← ${target.name}`,
-    callback_data: `nav:${target.id}`
-  }]);
-  navigationKeyboard.push([{ text: COPY.back, callback_data: "nav:root" }]);
-  await editScreen(token, state, screenText);
-  await editActions(token, state, [
-    [{ text: COPY.renameObject, callback_data: `rename_o:${object.id}` }],
-    [{ text: COPY.addQuantity, callback_data: `add_q:${object.id}` }],
-    [{ text: COPY.delete, callback_data: `delete_o:${object.id}` }],
-    ...navigationKeyboard
+  s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;s.screen=c.parent_id===null?"project":"category";
+ }
+ else if(a==="category_add")return updateMessage(t,s,"actions","<b>действия</b>\\nчто будет внутри категории?",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);
+ else if(a==="category_type"){if(!["categories","objects"].includes(v))return render(t,db,s);return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);}
+ else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
+ else if(a==="quantity_add")return ask(t,db,s,"quantity_add","object",s.current_object_id,COPY.promptAddQuantity);
+ else if(a==="object_rename")return ask(t,db,s,"object_rename","object",s.current_object_id,COPY.promptRename);
+ else if(a==="object_delete"){s.pending_action="object_delete";s.pending_target_type="object";s.pending_target_id=s.current_object_id;await save(db,s);return updateMessage(t,s,"actions","<b>действия</b>\\n"+COPY.confirmDeleteObject,[[button(COPY.confirmDelete,"object_delete_yes")],[button("← отмена","cancel")]]);}
+ else if(a==="object_delete_yes"){
+  if(s.pending_action!=="object_delete"||s.pending_target_type!=="object"||!s.pending_target_id)return;
+  const id=s.pending_target_id;
+  await db.batch([
+   db.prepare("UPDATE user_state SET current_object_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
+   db.prepare("DELETE FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id)
   ]);
-}
-
-async function beginCategoryType(token, state, db) {
-  if (state.current_category_id !== null && state.current_category_id !== undefined) {
-    const parent = await db.prepare(
-      "SELECT category_type FROM categories WHERE id = ?"
-    ).bind(state.current_category_id).first();
-    if (!parent || (parent.category_type !== "categories" && parent.category_type !== "mixed")) {
-      return renderCategory(token, state, db, state.current_category_id);
-    }
+  s.screen="category";s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;
+ }
+ else if(a==="object_values"){s.screen="object_values";await history(db,s);}
+ else if(a==="object_char"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="object_value_choices";await history(db,s);}
+ else if(a==="assign_value"){
+  const o=await db.prepare("SELECT id FROM objects WHERE id=? AND project_id=?").bind(s.current_object_id,s.current_project_id).first();
+  const vr=await db.prepare("SELECT id FROM characteristic_values WHERE id=? AND characteristic_id=? AND project_id=?").bind(id,s.selected_characteristic_id,s.current_project_id).first();
+  if(!o||!vr)return;
+  const ex=await db.prepare("SELECT 1 ok FROM object_characteristic_values WHERE object_id=? AND characteristic_value_id=?").bind(s.current_object_id,id).first();
+  if(ex)await db.prepare("DELETE FROM object_characteristic_values WHERE object_id=? AND characteristic_value_id=?").bind(s.current_object_id,id).run();
+  else{
+   const typ=await db.prepare("SELECT selection_type FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,s.current_project_id).first();
+   if(!typ)return;
+   const ins=db.prepare("INSERT INTO object_characteristic_values(object_id,characteristic_value_id,characteristic_id,project_id) VALUES(?,?,?,?)").bind(s.current_object_id,id,s.selected_characteristic_id,s.current_project_id);
+   if(typ.selection_type==="single")await db.batch([db.prepare("DELETE FROM object_characteristic_values WHERE object_id=? AND characteristic_id=?").bind(s.current_object_id,s.selected_characteristic_id),ins]);
+   else await ins.run();
   }
-
-  state.pending_action = "choose_category_type";
-  state.pending_target_id = null;
-  await saveState(db, state);
-  await ensureActionsMessage(token, state, db);
-  await editActions(token, state, [
-    [{ text: COPY.categoryTypeCategories, callback_data: "cat_type:categories" }],
-    [{ text: COPY.categoryTypeObjects, callback_data: "cat_type:objects" }],
-    [{ text: COPY.categoryTypeMixed, callback_data: "cat_type:mixed" }],
-    [{ text: COPY.back, callback_data: "cancel" }]
-  ], COPY.promptCategoryType);
-}
-
-async function beginInput(token, state, db, action, targetId = null) {
-  state.pending_action = action;
-  state.pending_target_id = targetId;
-  await saveState(db, state);
-  const prompt = action === "rename_category" || action === "rename_object"
-    ? COPY.promptRename
-    : action === "add_category"
-      ? COPY.promptAddCategory
-      : action === "add_quantity"
-        ? COPY.promptAddQuantity
-        : COPY.promptAddObject;
-
-  await ensureActionsMessage(token, state, db);
-  await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], prompt);
-}
-
-async function beginDelete(token, state, db, type, targetId) {
-  state.pending_action = type === "category" ? "delete_category" : "delete_object";
-  state.pending_target_id = targetId;
-  await saveState(db, state);
-
-  await editScreen(
-    token,
-    state,
-    type === "category" ? COPY.confirmDeleteCategory : COPY.confirmDeleteObject
-  );
-  await editActions(token, state, [
-    [{ text: COPY.confirmDelete, callback_data: "delete_yes" }],
-    [{ text: COPY.back, callback_data: "delete_cancel" }]
+  return render(t,db,s);
+ }
+ else if(a==="characteristics"){s.screen="characteristics";await history(db,s);}
+ else if(a==="characteristic_add")return updateMessage(t,s,"actions","<b>действия</b>\\nвыбери тип характеристики",[[button("одно значение","characteristic_type:single")],[button("несколько значений","characteristic_type:multiple")],[button("← отмена","cancel")]]);
+ else if(a==="characteristic_type"){if(!["single","multiple"].includes(v))return render(t,db,s);return ask(t,db,s,"characteristic_add",v,null,"введи название характеристики");}
+ else if(a==="characteristic"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="characteristic";await history(db,s);}
+ else if(a==="value_add")return ask(t,db,s,"value_add",null,null,"введи название значения");
+ else if(a==="characteristic_delete"){
+  const id=s.selected_characteristic_id;
+  await db.batch([
+   db.prepare("UPDATE user_state SET selected_characteristic_id=NULL,selected_value_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
+   db.prepare("DELETE FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id)
   ]);
+  s.screen="characteristics";s.selected_characteristic_id=null;
+ }
+ else if(a==="value")return;
+ else return;
+ await save(db,s);await render(t,db,s);
 }
-
-async function handleCallback(token, db, callback) {
-  const data = callback.data || "";
-
-  // A callback acknowledgement must be sent quickly. If Telegram has already
-  // expired the query, continue processing the button action anyway.
-  try {
-    await telegram(token, "answerCallbackQuery", { callback_query_id: callback.id });
-  } catch (error) {
-    console.warn("telegram.callback.acknowledgement_failed", {
-      event: "telegram.callback.acknowledgement_failed",
-      error: error instanceof Error ? error.message : String(error)
-    });
-  }
-
-  const state = await getState(db);
-
-  if (!state || String(callback.message?.chat?.id) !== String(state.chat_id) ||
-      ![state.message_id, state.actions_message_id].includes(callback.message?.message_id)) {
-    return;
-  }
-
-  if (data === "list") return renderCategory(token, state, db, state.current_category_id);
-  if (data === "nav:root") return renderCategory(token, state, db, null);
-  if (data.startsWith("nav:")) {
-    const targetId = Number(data.slice(4));
-    if (!Number.isSafeInteger(targetId) || targetId <= 0) return;
-    return renderCategory(token, state, db, targetId);
-  }
-  if (data === "up") {
-    const current = state.current_category_id === null
-      ? null
-      : await db.prepare("SELECT parent_id FROM categories WHERE id = ?").bind(state.current_category_id).first();
-    return renderCategory(token, state, db, current?.parent_id ?? null);
-  }
-  if (data === "cancel") {
-    const action = state.pending_action;
-    const targetId = state.pending_target_id;
-    state.pending_action = null;
-    state.pending_target_id = null;
-    if (action === "set_initial_quantity" && targetId !== null) {
-      await db.prepare("DELETE FROM objects WHERE id = ?").bind(targetId).run();
-    }
-    await saveState(db, state);
-    if (action === "add_quantity" || action === "rename_object") {
-      return renderObject(token, state, db, targetId);
-    }
-    return renderCategory(token, state, db, state.current_category_id);
-  }
-
-  if (data === "add_c") return beginCategoryType(token, state, db);
-  if (data.startsWith("cat_type:")) {
-    const categoryType = data.slice("cat_type:".length);
-    if (!["categories", "objects", "mixed"].includes(categoryType)) return;
-    state.pending_action = `add_category:${categoryType}`;
-    state.pending_target_id = null;
-    await saveState(db, state);
-    await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.promptAddCategory);
-    return;
-  }
-  if (data === "add_o") {
-    if (state.current_category_id === null || state.current_category_id === undefined) return renderCategory(token, state, db, null);
-    const parent = await db.prepare(
-      "SELECT category_type FROM categories WHERE id = ?"
-    ).bind(state.current_category_id).first();
-    if (!parent || (parent.category_type !== "objects" && parent.category_type !== "mixed")) {
-      return renderCategory(token, state, db, state.current_category_id);
-    }
-    return beginInput(token, state, db, "add_object");
-  }
-
-  if (data === "delete_cancel") {
-    const action = state.pending_action;
-    const targetId = state.pending_target_id;
-    if (action === "delete_object") return renderObject(token, state, db, targetId);
-    return renderCategory(token, state, db, state.current_category_id);
-  }
-
-  if (data === "delete_yes") {
-    const action = state.pending_action;
-    const targetId = state.pending_target_id;
-    if (action === "delete_category") {
-      const category = await db.prepare(
-        "SELECT parent_id FROM categories WHERE id = ?"
-      ).bind(targetId).first();
-      if (!category) return renderCategory(token, state, db, state.current_category_id);
-      await db.prepare("DELETE FROM categories WHERE id = ?").bind(targetId).run();
-      return renderCategory(token, state, db, category.parent_id ?? null);
-    }
-    if (action === "delete_object") {
-      const object = await db.prepare(
-        "SELECT category_id FROM objects WHERE id = ?"
-      ).bind(targetId).first();
-      if (!object) return renderCategory(token, state, db, state.current_category_id);
-      await db.prepare("DELETE FROM objects WHERE id = ?").bind(targetId).run();
-      return renderCategory(token, state, db, object.category_id ?? null);
-    }
-    return renderCategory(token, state, db, state.current_category_id);
-  }
-
-  const [action, rawId] = data.split(":");
-  const id = Number(rawId);
-  if (!Number.isSafeInteger(id) || id <= 0) return;
-
-  if (action === "open_c") return renderCategory(token, state, db, id);
-  if (action === "open_o") return renderObject(token, state, db, id);
-  if (action === "rename_c") return beginInput(token, state, db, "rename_category", id);
-  if (action === "rename_o") return beginInput(token, state, db, "rename_object", id);
-  if (action === "add_q") return beginInput(token, state, db, "add_quantity", id);
-  if (action === "delete_c") return beginDelete(token, state, db, "category", id);
-  if (action === "delete_o") return beginDelete(token, state, db, "object", id);
-}
-
-async function startBot(token, db, chatId) {
-  const state = await getState(db);
-  if (state) {
-    state.chat_id = String(chatId);
-    state.current_category_id = null;
-    state.pending_action = null;
-    state.pending_target_id = null;
-    await saveState(db, state);
-    await renderCategory(token, state, db, null);
-    return;
-  }
-
-  const sent = await telegram(token, "sendMessage", {
-    chat_id: chatId,
-    text: `<b>${COPY.title}</b>`,
-    parse_mode: "HTML"
-  });
-  const newState = {
-    chat_id: String(chatId),
-    message_id: sent.result.message_id,
-    actions_message_id: null,
-    current_category_id: null,
-    pending_action: null,
-    pending_target_id: null
-  };
-  await saveState(db, newState);
-  await renderCategory(token, newState, db, null);
-}
-
-async function handleText(token, db, message) {
-  const state = await getState(db);
-  if (!state || !state.pending_action || String(message.chat.id) !== String(state.chat_id)) {
-    return;
-  }
-
-  const input = message.text.trim();
-  const action = state.pending_action;
-  const targetId = state.pending_target_id;
-
-  if (action === "add_quantity" || action === "set_initial_quantity") {
-    const amount = Number(input);
-    if (!/^\d+$/.test(input) || !Number.isSafeInteger(amount) || amount < 1) {
-      await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
-      return;
-    }
-
-    if (action === "set_initial_quantity") {
-      const result = await db.prepare("UPDATE objects SET quantity = ? WHERE id = ?")
-        .bind(amount, targetId).run();
-      if (result.meta.changes !== 1) {
-        state.pending_action = null;
-        state.pending_target_id = null;
-        await saveState(db, state);
-        return renderCategory(token, state, db, state.current_category_id);
-      }
-      state.pending_action = null;
-      state.pending_target_id = null;
-      await saveState(db, state);
-      await renderCategory(token, state, db, state.current_category_id);
-    } else {
-      const object = await db.prepare("SELECT quantity FROM objects WHERE id = ?").bind(targetId).first();
-      if (!object || object.quantity + amount > MAX_QUANTITY) {
-        await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidQuantity);
-        return;
-      }
-      await db.prepare("UPDATE objects SET quantity = quantity + ? WHERE id = ?").bind(amount, targetId).run();
-      state.pending_action = null;
-      state.pending_target_id = null;
-      await saveState(db, state);
-      await renderObject(token, state, db, targetId);
-    }
-    try { await telegram(token, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id }); } catch { /* ignore deletion failure */ }
-    return;
-  }
-
-  const name = input;
-  if (!name || name.length > MAX_NAME_LENGTH) {
-    await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.invalidName);
-    return;
-  }
-  const parentId = state.current_category_id ?? null;
-
-  if (action.startsWith("add_category:")) {
-    const categoryType = action.slice("add_category:".length);
-    if (!["categories", "objects", "mixed"].includes(categoryType)) {
-      state.pending_action = null;
-      state.pending_target_id = null;
-      await saveState(db, state);
-      return renderCategory(token, state, db, state.current_category_id);
-    }
-    if (parentId !== null) {
-      const parent = await db.prepare(
-        "SELECT category_type FROM categories WHERE id = ?"
-      ).bind(parentId).first();
-      if (!parent || (parent.category_type !== "categories" && parent.category_type !== "mixed")) {
-        state.pending_action = null;
-        state.pending_target_id = null;
-        await saveState(db, state);
-        return renderCategory(token, state, db, state.current_category_id);
-      }
-    }
-    await db.prepare(
-      "INSERT INTO categories (name, parent_id, category_type) VALUES (?, ?, ?)"
-    ).bind(name, parentId, categoryType).run();
-  } else if (action === "add_object") {
-    if (parentId === null) return renderCategory(token, state, db, null);
-    const parent = await db.prepare(
-      "SELECT category_type FROM categories WHERE id = ?"
-    ).bind(parentId).first();
-    if (!parent || (parent.category_type !== "objects" && parent.category_type !== "mixed")) {
-      return renderCategory(token, state, db, parentId);
-    }
-    const created = await db.prepare(
-      "INSERT INTO objects (name, category_id) VALUES (?, ?) RETURNING id"
-    ).bind(name, parentId).first();
-    if (!created?.id) throw new Error("Could not create object");
-    state.pending_action = "set_initial_quantity";
-    state.pending_target_id = created.id;
-    await saveState(db, state);
-    await ensureActionsMessage(token, state, db);
-    await editActions(token, state, [[{ text: COPY.back, callback_data: "cancel" }]], COPY.promptInitialQuantity);
-    try {
-      await telegram(token, "deleteMessage", {
-        chat_id: message.chat.id,
-        message_id: message.message_id
-      });
-    } catch {
-      // The name input may remain if Telegram does not allow it to be deleted.
-    }
-    return;
-  } else if (action === "rename_category") {
-    await db.prepare("UPDATE categories SET name = ? WHERE id = ?")
-      .bind(name, targetId).run();
-  } else if (action === "rename_object") {
-    await db.prepare("UPDATE objects SET name = ? WHERE id = ?")
-      .bind(name, targetId).run();
-  }
-
-  state.pending_action = null;
-  state.pending_target_id = null;
-  await saveState(db, state);
-  if (action === "rename_object") await renderObject(token, state, db, targetId);
-  else await renderCategory(token, state, db, state.current_category_id);
-
-  // In private chats, remove the user's successfully processed name input.
-  // A deletion failure must not undo the saved change or block the bot UI.
-  try {
-    await telegram(token, "deleteMessage", {
-      chat_id: message.chat.id,
-      message_id: message.message_id
-    });
-  } catch {
-    // The input may remain if Telegram does not allow it to be deleted.
-  }
-}
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname !== WEBHOOK_PATH) return response(404, "not found");
-    if (request.method !== "POST") return response(405, "method not allowed");
-
-    if (!env.TELEGRAM_WEBHOOK_SECRET) return response(503, "not configured");
-    if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
-      return response(403, "forbidden");
-    }
-
-    let update;
-    try {
-      update = await request.json();
-    } catch {
-      return response(400, "invalid JSON");
-    }
-
-    if (!Number.isSafeInteger(update?.update_id) || update.update_id < 0) {
-      return response(400, "invalid Telegram update");
-    }
-
-    const message = update.message;
-    const callback = update.callback_query;
-    const actorId = callback?.from?.id ?? message?.from?.id;
-    const chat = callback?.message?.chat ?? message?.chat;
-    if (
-      chat?.type !== "private" ||
-      !Number.isSafeInteger(actorId) ||
-      !env[OWNER_ID] ||
-      String(actorId) !== String(env[OWNER_ID])
-    ) {
-      return response(200, "ok");
-    }
-
-    if (!env.TELEGRAM_BOT_TOKEN || !env.DB) return response(503, "not configured");
-
-    const startedAt = Date.now();
-    const updateType = callback ? "callback_query" : message ? "message" : "other";
-    const action = callback
-      ? String(callback.data || "").split(":", 1)[0] || "unknown"
-      : typeof message?.text === "string"
-        ? isStartCommand(message.text)
-          ? "/start"
-          : isDiagnosticsCommand(message.text)
-            ? "/diagnostics"
-            : "text_input"
-        : "other";
-
-    console.info("telegram.update.started", {
-      event: "telegram.update.started",
-      update_id: update.update_id,
-      update_type: updateType,
-      action
-    });
-
-    let claim;
-    try {
-      claim = await claimUpdate(env.DB, update.update_id);
-    } catch (error) {
-      console.error("telegram.update.failed", {
-        event: "telegram.update.failed",
-        update_id: update.update_id,
-        update_type: updateType,
-        action,
-        stage: "claim",
-        elapsed_ms: Date.now() - startedAt,
-        error: error instanceof Error ? error.stack || error.message : String(error)
-      });
-      return response(503, "storage unavailable");
-    }
-
-    if (claim === "processed") {
-      console.info("telegram.update.completed", {
-        event: "telegram.update.completed",
-        update_id: update.update_id,
-        update_type: updateType,
-        action,
-        outcome: "duplicate",
-        elapsed_ms: Date.now() - startedAt
-      });
-      return response(200, "ok");
-    }
-    if (claim !== "claimed") {
-      console.warn("telegram.update.deferred", {
-        event: "telegram.update.deferred",
-        update_id: update.update_id,
-        update_type: updateType,
-        action,
-        outcome: "already_processing",
-        elapsed_ms: Date.now() - startedAt
-      });
-      return response(503, "update is processing");
-    }
-
-    try {
-      if (callback) {
-        await handleCallback(env.TELEGRAM_BOT_TOKEN, env.DB, callback);
-      } else if (typeof message?.text === "string") {
-        if (isStartCommand(message.text)) {
-          await startBot(env.TELEGRAM_BOT_TOKEN, env.DB, message.chat.id);
-          try {
-            await telegram(env.TELEGRAM_BOT_TOKEN, "deleteMessage", {
-              chat_id: message.chat.id,
-              message_id: message.message_id
-            });
-          } catch {
-            // Telegram may reject deletion of an old or otherwise non-deletable message.
-          }
-        } else if (isDiagnosticsCommand(message.text)) {
-          await sendWebhookDiagnostics(env.TELEGRAM_BOT_TOKEN, message.chat.id);
-        } else {
-          await handleText(env.TELEGRAM_BOT_TOKEN, env.DB, message);
-        }
-      }
-
-      if (!await completeUpdate(env.DB, update.update_id)) {
-        console.error("telegram.update.completion_failed", {
-          event: "telegram.update.completion_failed",
-          update_id: update.update_id,
-          update_type: updateType,
-          action,
-          elapsed_ms: Date.now() - startedAt
-        });
-        return response(503, "could not complete update");
-      }
-
-      console.info("telegram.update.completed", {
-        event: "telegram.update.completed",
-        update_id: update.update_id,
-        update_type: updateType,
-        action,
-        outcome: "success",
-        elapsed_ms: Date.now() - startedAt
-      });
-      return response(200, "ok");
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.stack || error.message : String(error);
-      console.error("telegram.update.failed", {
-        event: "telegram.update.failed",
-        update_id: update.update_id,
-        update_type: updateType,
-        action,
-        elapsed_ms: Date.now() - startedAt,
-        error: errorMessage
-      });
-      try {
-        await releaseUpdate(env.DB, update.update_id);
-      } catch {
-        // The expiring claim remains available for recovery.
-      }
-      return response(503, "temporary processing failure");
-    }
-  }
-};
+async function claim(db,id){await db.prepare("DELETE FROM telegram_updates WHERE state='processed' AND completed_at<unixepoch()-2592000").run();const x=await db.prepare("INSERT INTO telegram_updates(update_id,state,lease_until,completed_at) VALUES(?,'processing',unixepoch()+?,NULL) ON CONFLICT(update_id) DO UPDATE SET state='processing',lease_until=excluded.lease_until,completed_at=NULL WHERE state='processing' AND lease_until<=unixepoch() RETURNING update_id").bind(id,LEASE).first();if(x)return true;const y=await db.prepare("SELECT state FROM telegram_updates WHERE update_id=?").bind(id).first();return y?.state==="processed"?"done":false;}
+export default {async fetch(req,env){const u=new URL(req.url);if(u.pathname!==PATH)return res(404,"not found");if(req.method!=="POST")return res(405,"method not allowed");if(!env.TELEGRAM_WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.TELEGRAM_WEBHOOK_SECRET)return res(403,"forbidden");let x;try{x=await req.json();}catch{return res(400,"invalid JSON");}if(!Number.isSafeInteger(x?.update_id))return res(400,"invalid update");const m=x.message,q=x.callback_query,ch=q?.message?.chat??m?.chat,actor=q?.from?.id??m?.from?.id;if(ch?.type!=="private"||String(actor)!==String(env[OWNER_ID]))return res(200,"ok");if(!env.DB||!env.TELEGRAM_BOT_TOKEN)return res(503,"not configured");try{const c=await claim(env.DB,x.update_id);if(c==="done")return res(200,"ok");if(!c)return res(503,"busy");if(q)await click(env.TELEGRAM_BOT_TOKEN,env.DB,q);else if(typeof m?.text==="string"){if(m.text.trim().startsWith("/start"))await start(env.TELEGRAM_BOT_TOKEN,env.DB,m.chat.id);else if(m.text.trim().startsWith("/diagnostics")){const w=await api(env.TELEGRAM_BOT_TOKEN,"getWebhookInfo",{});await api(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:m.chat.id,text:"<b>webhook</b>\n"+esc(w.result.url||"не установлен")+"\nожидают: "+Number(w.result.pending_update_count||0)+"\nпоследняя ошибка: "+esc(w.result.last_error_message||"нет"),parse_mode:"HTML"});}else await textInput(env.TELEGRAM_BOT_TOKEN,env.DB,m);}await env.DB.prepare("UPDATE telegram_updates SET state='processed',lease_until=0,completed_at=unixepoch() WHERE update_id=?").bind(x.update_id).run();return res(200,"ok");}catch(e){console.error("recordbook update failed",e?.stack||String(e));try{await env.DB.prepare("DELETE FROM telegram_updates WHERE update_id=? AND state='processing'").bind(x.update_id).run();}catch{}return res(503,"temporary failure");}}};
