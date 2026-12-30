@@ -74,7 +74,7 @@ async function render(t,db,s){
    for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
    if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
    if(c?.category_type==="objects")rows.push([button("+ объект","object_add")]);
-   if(c){actions.push([button("✏️ редактировать категорию","category_rename"),button("🗑 удалить категорию","category_delete")]);}
+   if(c){actions.push([button("✏️","category_rename"),button("🗑","category_delete")]);}
    else {
     
     showCharacteristics=p.project_type==="database";
@@ -92,7 +92,7 @@ async function render(t,db,s){
    title="<b>"+esc(o.name)+(p.project_type==="collection"?" · "+o.quantity:"")+"</b>";
    if(p.project_type==="collection")actions.push([button("+ количество","quantity_add")]);
    else actions.push([button("значения характеристик","object_values")]);
-   actions.push([button("✏️ редактировать объект","object_rename"),button("🗑 удалить объект","object_delete")]);
+   actions.push([button("✏️","object_rename"),button("🗑","object_delete")]);
   } else if(s.screen==="object_values"){
    const cs=await db.prepare("SELECT c.id,c.name,(SELECT group_concat(v.name, ', ') FROM object_characteristic_values x JOIN characteristic_values v ON v.id=x.characteristic_value_id WHERE x.object_id=? AND x.characteristic_id=c.id) chosen FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(s.current_object_id,p.id).all();
    title="<b>характеристики объекта</b>";for(const c of cs.results||[])rows.push([button(c.name+(c.chosen?" · "+c.chosen:""),"object_char:"+c.id)]);
@@ -108,7 +108,7 @@ async function render(t,db,s){
    if(!c){s.screen="project";s.current_category_id=null;return render(t,db,s);}
    const vs=await db.prepare("SELECT * FROM characteristic_values WHERE characteristic_id=? ORDER BY id").bind(c.id).all();
    title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button(v.name,"value:"+v.id)]);
-   actions.push([button("+ значение","value_add")],[button("🗑 удалить характеристику","characteristic_delete")]);
+   actions.push([button("+ значение","value_add")],[button("🗑","characteristic_delete")]);
   }
  }
  if(s.screen!=="projects")actions.push(...await navigationButtons(db,s));
@@ -163,7 +163,8 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   const id=s.pending_target_id;
   await db.batch([
    db.prepare("UPDATE user_state SET current_category_id=NULL,current_object_id=NULL,selected_characteristic_id=NULL,selected_value_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
-   db.prepare("DELETE FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id)
+   db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=? AND project_id=? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id WHERE c.project_id=?) DELETE FROM objects WHERE category_id IN (SELECT id FROM tree)").bind(id,s.current_project_id,s.current_project_id),
+   db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=? AND project_id=? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id WHERE c.project_id=?) DELETE FROM categories WHERE id IN (SELECT id FROM tree)").bind(id,s.current_project_id,s.current_project_id)
   ]);
   s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;s.screen=c.parent_id===null?"project":"category";
  }
