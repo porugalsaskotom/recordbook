@@ -54,8 +54,8 @@ async function render(t,db,s){
    const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
    for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
    for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
-   if(!c||c.category_type==="categories")actions.push([button("+ категория","category_add")]);
-   if(c?.category_type==="objects")actions.push([button("+ объект","object_add")]);
+   if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
+   if(c?.category_type==="objects")rows.push([button("+ объект","object_add")]);
    if(c){actions.push([button("✏️ редактировать категорию","category_rename"),button("🗑 удалить категорию","category_delete")]);}
    else {
     actions.push([button("← назад","back")]);
@@ -63,7 +63,7 @@ async function render(t,db,s){
     if(showCharacteristics){
      const cs=await db.prepare("SELECT c.id,c.name,c.selection_type,(SELECT group_concat(v.name, ' · ') FROM characteristic_values v WHERE v.characteristic_id=c.id ORDER BY v.id) values_text FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(p.id).all();
      characteristicsText=(cs.results||[]).length?(cs.results||[]).map(x=>"<b>"+esc(x.name)+"</b>\n"+esc(x.values_text||"нет значений")).join("\n\n"):"характеристик пока нет";
-     actions.push([button("+ характеристика","characteristic_add")]);
+     
     }
    }
    let crumb="";if(c){const chain=await db.prepare("WITH RECURSIVE a(id,name,parent_id,depth) AS (SELECT id,name,parent_id,0 FROM categories WHERE id=? UNION ALL SELECT p.id,p.name,p.parent_id,a.depth+1 FROM categories p JOIN a ON a.parent_id=p.id) SELECT name FROM a WHERE depth>0 ORDER BY depth DESC").bind(c.id).all();crumb=(chain.results||[]).map(x=>x.name).join(" / ");}
