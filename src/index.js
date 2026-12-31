@@ -187,7 +187,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
  else if(a==="quantity_add")return ask(t,db,s,"quantity_add","object",s.current_object_id,COPY.promptAddQuantity);
  else if(a==="object_rename")return ask(t,db,s,"object_rename","object",s.current_object_id,COPY.promptRename);
- else if(a==="object_delete"){s.pending_action="object_delete";s.pending_target_type="object";s.pending_target_id=s.current_object_id;await save(db,s);return updateMessage(t,s,"actions","<b>действия</b>\\n"+COPY.confirmDeleteObject,[[button(COPY.confirmDelete,"object_delete_yes")],[button("← отмена","cancel")]]);}
+ else if(a==="object_delete"){s.pending_action="object_delete";s.pending_target_type="object";s.pending_target_id=s.current_object_id;await updateMessage(t,s,"actions","<b>действия</b>\\n"+COPY.confirmDeleteObject,[[button(COPY.confirmDelete,"object_delete_yes")],[button("← отмена","cancel")]]);await save(db,s);return;}
  else if(a==="object_delete_yes"){
   if(s.pending_action!=="object_delete"||s.pending_target_type!=="object"||!s.pending_target_id)return;
   const id=s.pending_target_id;
