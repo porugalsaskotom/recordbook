@@ -73,7 +73,8 @@ async function render(t,db,s){
    for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
    for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
    if(!c||c.category_type==="categories")rows.push([button(COPY.add,"category_add")]);
-   if(c?.category_type==="objects")rows.push([button(COPY.add,"object_add")]);
+   else if(c.category_type==="objects")rows.push([button(COPY.add,"object_add")]);
+   else if(c.category_type==="mixed")rows.push([button(COPY.add,"mixed_add")]);
    if(c){actions.push([button("✏️","category_rename"),button("🗑","category_delete")]);}
    else {
     actions.push([button("🗑","project_delete")]);
@@ -182,6 +183,9 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   ]);
   s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;s.screen=c.parent_id===null?"project":"category";
  }
+ else if(a==="mixed_add"){await updateMessage(t,s,"actions","<b>действия</b>\\nчто добавить?",[[button("категория","mixed_category")],[button("объект","mixed_object")],[button("← отмена","cancel")]]);await save(db,s);return;}
+ else if(a==="mixed_category"){await updateMessage(t,s,"actions","<b>действия</b>\\nчто будет внутри категории?",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);s.pending_action="category_add";s.pending_target_type=null;s.pending_target_id=null;await save(db,s);return;}
+ else if(a==="mixed_object")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
  else if(a==="category_add"){await updateMessage(t,s,"actions","<b>действия</b>\\nчто будет внутри категории?",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);await save(db,s);return;}
  else if(a==="category_type"){if(!["categories","objects"].includes(v))return render(t,db,s);return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);}
  else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
