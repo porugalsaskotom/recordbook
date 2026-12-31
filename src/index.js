@@ -158,7 +158,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  else if(a==="category_rename")return ask(t,db,s,"category_rename","category",s.current_category_id,COPY.promptRename);
  else if(a==="project_delete"){
   s.pending_action="project_delete";s.pending_target_type="project";s.pending_target_id=s.current_project_id;await save(db,s);
-  return updateMessage(t,s,"actions","<b>действия</b>\nудалить проект и всё его содержимое?",[[button("🗑","project_delete_yes")],[button("← отмена","cancel")]]);
+  await updateMessage(t,s,"actions","<b>действия</b>\nудалить проект и всё его содержимое?",[[button("🗑","project_delete_yes")],[button("← отмена","cancel")]]);await save(db,s);return;
  }
  else if(a==="project_delete_yes"){
   if(s.pending_action!=="project_delete"||s.pending_target_type!=="project"||Number(s.pending_target_id)!==Number(s.current_project_id))return render(t,db,s);
@@ -170,7 +170,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   ]);
   Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null});
  }
- else if(a==="category_delete"){s.pending_action="category_delete";s.pending_target_type="category";s.pending_target_id=s.current_category_id;await save(db,s);return updateMessage(t,s,"actions","<b>действия</b>\\n"+COPY.confirmDeleteCategory,[[button(COPY.confirmDelete,"category_delete_yes")],[button("← отмена","cancel")]]);}
+ else if(a==="category_delete"){s.pending_action="category_delete";s.pending_target_type="category";s.pending_target_id=s.current_category_id;await updateMessage(t,s,"actions","<b>действия</b>\n"+COPY.confirmDeleteCategory,[[button(COPY.confirmDelete,"category_delete_yes")],[button("← отмена","cancel")]]);await save(db,s);return;}
  else if(a==="category_delete_yes"){
   if(s.pending_action!=="category_delete"||s.pending_target_type!=="category"||!s.pending_target_id)return;
   const c=await db.prepare("SELECT parent_id FROM categories WHERE id=? AND project_id=?").bind(s.pending_target_id,s.current_project_id).first();if(!c)return;
