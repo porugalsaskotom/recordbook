@@ -61,7 +61,7 @@ async function render(t,db,s){
  if(s.screen==="projects"){
   const r=await db.prepare("SELECT id,name,project_type FROM projects ORDER BY id").all();
   for(const p of r.results||[])rows.push([button((p.project_type==="collection"?"📦 ":"🗂 ")+p.name,"project:"+p.id)]);
-  actions.push([button("+ проект","project_add")]);
+  rows.push([button(COPY.add,"project_add")]);
  } else {
   const p=await db.prepare("SELECT * FROM projects WHERE id=?").bind(s.current_project_id).first();
   if(!p){s.screen="projects";s.current_project_id=s.current_category_id=s.current_object_id=null;return render(t,db,s);}
@@ -72,8 +72,8 @@ async function render(t,db,s){
    const objs=await db.prepare("SELECT id,name,quantity FROM objects WHERE project_id=? AND category_id IS ? ORDER BY "+(p.project_type==="collection"?"quantity DESC,name COLLATE NOCASE,id":"id")).bind(p.id,s.current_category_id).all();
    for(const x of cats.results||[])rows.push([button("📁 "+x.name+(p.project_type==="collection"&&x.total?" · "+x.total:""),"category:"+x.id)]);
    for(const x of objs.results||[])rows.push([button(x.name+(p.project_type==="collection"?" · "+x.quantity:""),"object:"+x.id)]);
-   if(!c||c.category_type==="categories")rows.push([button("+ категория","category_add")]);
-   if(c?.category_type==="objects")rows.push([button("+ объект","object_add")]);
+   if(!c||c.category_type==="categories")rows.push([button(COPY.add,"category_add")]);
+   if(c?.category_type==="objects")rows.push([button(COPY.add,"object_add")]);
    if(c){actions.push([button("✏️","category_rename"),button("🗑","category_delete")]);}
    else {
     actions.push([button("🗑","project_delete")]);
@@ -102,20 +102,20 @@ async function render(t,db,s){
    const vs=await db.prepare("SELECT v.id,v.name,EXISTS(SELECT 1 FROM object_characteristic_values x WHERE x.object_id=? AND x.characteristic_value_id=v.id) selected FROM characteristic_values v WHERE v.characteristic_id=? ORDER BY v.id").bind(s.current_object_id,c.id).all();
    title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button((v.selected?"✓ ":"")+v.name,"assign_value:"+v.id)]);
   } else if(s.screen==="characteristics"){
-   title="<b>характеристики</b>";actions.push([button("+ характеристика","characteristic_add")]);
+   title="<b>характеристики</b>";const cs=await db.prepare("SELECT id,name FROM characteristics WHERE project_id=? ORDER BY id").bind(p.id).all();for(const x of cs.results||[])rows.push([button(x.name,"characteristic:"+x.id)]);rows.push([button(COPY.add,"characteristic_add")]);
   } else if(s.screen==="characteristic"){
    const c=await db.prepare("SELECT * FROM characteristics WHERE id=? AND project_id=?").bind(s.selected_characteristic_id,p.id).first();
    if(!c){s.screen="project";s.current_category_id=null;return render(t,db,s);}
    const vs=await db.prepare("SELECT * FROM characteristic_values WHERE characteristic_id=? ORDER BY id").bind(c.id).all();
    title="<b>"+esc(c.name)+"</b>";for(const v of vs.results||[])rows.push([button(v.name,"value:"+v.id)]);
-   actions.push([button("+ значение","value_add")],[button("🗑","characteristic_delete")]);
+   rows.push([button(COPY.add,"value_add")]);actions.push([button("🗑","characteristic_delete")]);
   }
  }
  if(s.screen!=="projects")actions.push(...await navigationButtons(db,s));
  await screen(t,s,title,rows);
- if(showCharacteristics)await updateMessage(t,s,"characteristics","<b>характеристики</b>",[...characteristicsRows,[button("+ характеристика","characteristic_add")]]);
+ if(showCharacteristics)await updateMessage(t,s,"characteristics","<b>характеристики</b>",[...characteristicsRows,[button(COPY.add,"characteristic_add")]]);
  else await removeMessage(t,s,"characteristics");
- await updateMessage(t,s,"actions","<b>действия</b>",actions);
+ if(actions.length)await updateMessage(t,s,"actions","<b>действия</b>",actions);else await removeMessage(t,s,"actions");
  await save(db,s);
 }
 async function ask(t,db,s,action,targetType,targetId,text){s.pending_action=action;s.pending_target_type=targetType;s.pending_target_id=targetId;await updateMessage(t,s,"actions","<b>действия</b>\\n"+text,[[button("← отмена","cancel")]]);await save(db,s);}
