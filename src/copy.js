@@ -1,9 +1,7 @@
 export const COPY = Object.freeze({
   title: "категории",
   actions: "действия",
-  add: "+",
-  addCategory: "+ категория",
-  addObject: "+ объект",
+  add: "➕",
   promptCategoryType: "выбери тип категории",
   categoryTypeCategories: "только категории",
   categoryTypeObjects: "только объекты",
