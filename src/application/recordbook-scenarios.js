@@ -1,12 +1,12 @@
 export function createRecordbookScenarios({ scenarios, button, copy, nameOk, maxQuantity, api }) {
-  async function startText(t, db, state, action, targetType, targetId, text) {
+  async function startText(t, db, state, action, targetType, targetId, text, messageKey = state.flow_message_key || "main") {
     return scenarios.start(t, db, state, {
       name: state.flow_name || action,
       action,
       targetType,
       targetId,
       text,
-      messageKey: state.flow_message_key || "main"
+      messageKey
     });
   }
 
@@ -99,13 +99,13 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
       return true;
     }
     if (action === "category_rename") {
-      await startText(t, db, state, "category_rename", "category", state.current_category_id, copy.promptRename);
+      await startText(t, db, state, "category_rename", "category", state.current_category_id, copy.promptRename, "actions");
       return true;
     }
     if (action === "project_delete") {
       await scenarios.start(t, db, state, { name: "project_deletion", action: "project_delete",
         targetType: "project", targetId: state.current_project_id,
-        text: copy.confirmDeleteProject, rows: [[button(copy.confirmDelete, "project_delete_yes")]] });
+        text: copy.confirmDeleteProject, messageKey: "actions", rows: [[button(copy.confirmDelete, "project_delete_yes")]] });
       return true;
     }
     if (action === "project_delete_yes") {
@@ -125,7 +125,7 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
     }
     if (action === "category_delete") {
       await scenarios.start(t, db, state, { name: "category_deletion", action: "category_delete",
-        targetType: "category", targetId: state.current_category_id, text: copy.confirmDeleteCategory,
+        targetType: "category", targetId: state.current_category_id, text: copy.confirmDeleteCategory, messageKey: "actions",
         rows: [[button(copy.confirmDelete, "category_delete_yes")]] });
       return true;
     }
@@ -170,16 +170,16 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
       return true;
     }
     if (action === "quantity_add") {
-      await startText(t, db, state, "quantity_add", "object", state.current_object_id, copy.promptAddQuantity);
+      await startText(t, db, state, "quantity_add", "object", state.current_object_id, copy.promptAddQuantity, "actions");
       return true;
     }
     if (action === "object_rename") {
-      await startText(t, db, state, "object_rename", "object", state.current_object_id, copy.promptRename);
+      await startText(t, db, state, "object_rename", "object", state.current_object_id, copy.promptRename, "actions");
       return true;
     }
     if (action === "object_delete") {
       await scenarios.start(t, db, state, { name: "object_deletion", action: "object_delete",
-        targetType: "object", targetId: state.current_object_id, text: copy.confirmDeleteObject,
+        targetType: "object", targetId: state.current_object_id, text: copy.confirmDeleteObject, messageKey: "actions",
         rows: [[button(copy.confirmDelete, "object_delete_yes")]] });
       return true;
     }
