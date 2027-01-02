@@ -43,7 +43,10 @@ Recordbook наследует применимые правила [Project Stand
 
 - `src/index.js` - webhook, обработка Telegram updates, состояние и навигация, сборка экранов
 - `src/application/scenario-manager.js` - общий жизненный цикл сценариев: запуск, шаги, отмена, завершение и возврат к исходному экрану
-- `src/application/recordbook-scenarios.js` - сценарии создания, переименования, изменения количества и удаления сущностей
+- `src/application/recordbook-scenarios.js` - точка сборки и маршрутизации сценариев
+- `src/application/project-scenarios.js`, `category-scenarios.js`, `object-scenarios.js`, `characteristic-scenarios.js` - предметные сценарии сущностей
+- `src/application/scenario-text-input.js` - обработка текстовых ответов в сценариях
+- `src/application/scenario-helpers.js` - общие вспомогательные операции сценариев
 - `src/copy.js` - тексты пользовательского интерфейса
 - `migrations/` - последовательные SQL-миграции D1
 - `wrangler.toml` - настройки Worker и привязка production D1
