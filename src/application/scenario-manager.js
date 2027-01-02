@@ -30,13 +30,15 @@ export function createScenarioManager({ screen, render, save }) {
     for (const field of FLOW_FIELDS) state[field] = null;
     state.flow_name = null;
     state.flow_origin_json = null;
+    state.flow_message_key = null;
   }
 
   async function start(t, db, state, {
-    name, action, targetType = null, targetId = null, text, rows = []
+    name, action, targetType = null, targetId = null, text, rows = [], messageKey = "main"
   }) {
     if (!state.flow_name) state.flow_origin_json = JSON.stringify(originOf(state));
     state.flow_name = name;
+    state.flow_message_key = messageKey;
     state.pending_action = action;
     state.pending_target_type = targetType;
     state.pending_target_id = targetId;
