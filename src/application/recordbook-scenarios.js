@@ -5,7 +5,8 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
       action,
       targetType,
       targetId,
-      text
+      text,
+      messageKey: state.flow_message_key || "main"
     });
   }
 
@@ -194,7 +195,7 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
     if (action === "characteristic_add") {
       await scenarios.start(t, db, state, { name: "characteristic_creation", action: "characteristic_type",
         text: copy.promptCharacteristicType,
-        rows: [[button(copy.characteristicTypeSingle, "characteristic_type:single")], [button(copy.characteristicTypeMultiple, "characteristic_type:multiple")]] });
+        rows: [[button(copy.characteristicTypeSingle, "characteristic_type:single")], [button(copy.characteristicTypeMultiple, "characteristic_type:multiple")]], messageKey: "characteristics" });
       return true;
     }
     if (action === "characteristic_type") {
