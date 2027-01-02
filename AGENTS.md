@@ -41,13 +41,16 @@ Recordbook наследует применимые правила [Project Stand
 
 Отдельные локальные стандарты архитектуры и интерфейса пока не нужны. Добавляйте локальный документ только для подтверждённого правила или контракта Recordbook; в начале такого документа указывайте ссылку на общий источник, который он уточняет.
 
-- `src/index.js` - webhook, обработка Telegram updates, навигация и сценарии категорий и объектов
+- `src/index.js` - webhook, обработка Telegram updates, состояние и навигация, сборка экранов
+- `src/application/scenario-manager.js` - общий жизненный цикл сценариев: запуск, шаги, отмена, завершение и возврат к исходному экрану
+- `src/application/recordbook-scenarios.js` - сценарии создания, переименования, изменения количества и удаления сущностей
 - `src/copy.js` - тексты пользовательского интерфейса
 - `migrations/` - последовательные SQL-миграции D1
 - `wrangler.toml` - настройки Worker и привязка production D1
+- `.github/workflows/deploy-worker.yml` - проверка синтаксиса, применение ожидающих D1-миграций и деплой Worker
 - `.github/workflows/apply-production-d1-migrations.yml` - ручное применение ожидающих production D1-миграций
 
-D1 хранит таблицу `telegram_updates`, таблицы проектов, категорий, объектов и характеристик, а также `user_state` для идентификаторов сообщений интерфейса, текущего экрана и незавершённого ввода. Схема расширяется последовательными миграциями.
+D1 хранит таблицу `telegram_updates`, таблицы проектов, категорий, объектов и характеристик, а также `user_state` для идентификаторов сообщений интерфейса, текущего экрана и активного сценария. Сценарий сохраняет исходный контекст и ключ сообщения, в котором он начат. Схема расширяется последовательными миграциями.
 
 ## Безопасность и обработка Telegram
 
@@ -66,7 +69,7 @@ D1 хранит таблицу `telegram_updates`, таблицы проекто
 - Recordbook использует стандартную инфраструктуру [Telegram-ботов на Cloudflare Workers](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bot-cloudflare.md). Подробная настройка GitHub, Cloudflare Builds, секретов, webhook и миграций описана в [руководстве Project Standards](https://github.com/porugalsaskotom/project-standards/blob/main/project-setup/telegram-bot-cloudflare-setup.md).
 - Операционные логи включены в `wrangler.toml`: Workers Logs, invocation logs, persistent storage и sampling 100%. Для каждого принятого Telegram update код пишет структурированные события `telegram.update.started`, `telegram.update.completed`, `telegram.update.failed` или `telegram.update.deferred`. Для диагностики используй Cloudflare Workers Logs; не добавляй обычное логирование в D1. Не логируй payload и текст сообщений, callback data целиком, секреты или лишние пользовательские данные. Таблица `webhook_errors` - устаревшее хранилище прежней реализации; код больше в неё не записывает.
 - Workers Builds автоматически развёртывает коммиты `main` командой `npm run deploy`. Не создавайте отдельный deploy workflow и не запускайте ручной deploy при обычной разработке.
-- Production D1 migrations выполняются отдельно от деплоя через единственный ручной workflow `Apply production D1 migrations`. Он использует GitHub secrets `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`; токен имеет только Account → D1 → Edit.
+- Production D1 migrations автоматически применяются перед деплоем Worker в `deploy-worker.yml`; ручной workflow `Apply production D1 migrations` остаётся доступен для отдельного запуска. Оба используют GitHub secrets `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`; токен имеет только Account → D1 → Edit.
 - Не удаляйте и не пересоздавайте production D1 или данные в ходе обычных изменений.
 
 ## Начало задачи
