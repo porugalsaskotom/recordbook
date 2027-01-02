@@ -126,7 +126,7 @@ async function render(t,db,s){
  await screen(t,s,title,rows);
  if(showCharacteristics)await updateMessage(t,s,"characteristics","<b>характеристики</b>",[...characteristicsRows,[button(COPY.add,"characteristic_add")]]);
  else await removeMessage(t,s,"characteristics");
- if(actions.length)await screen(t,s,"<b>действия</b>",actions);else await removeMessage(t,s,"actions");
+ if(actions.length)await updateMessage(t,s,"actions","<b>действия</b>",actions);else await removeMessage(t,s,"actions");
  await save(db,s);
 }
 async function ask(t,db,s,action,targetType,targetId,text){s.pending_action=action;s.pending_target_type=targetType;s.pending_target_id=targetId;await screen(t,s,"<b>действия</b>\\n"+text,[[button("← отмена","cancel")]]);await save(db,s);}
