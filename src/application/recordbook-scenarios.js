@@ -1,4 +1,4 @@
-export function createRecordbookScenarios({ scenarios, button, copy, nameOk, maxQuantity }) {
+export function createRecordbookScenarios({ scenarios, button, copy, nameOk, maxQuantity, api }) {
   async function startText(t, db, state, action, targetType, targetId, text) {
     return scenarios.start(t, db, state, {
       name: state.flow_name || action,
@@ -81,10 +81,7 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
     }
 
     await scenarios.finish(t, db, state);
-    try { await fetch("https://api.telegram.org/bot" + t + "/deleteMessage", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: message.chat.id, message_id: message.message_id })
-    }); } catch {}
+    try { await api(t, "deleteMessage", { chat_id: message.chat.id, message_id: message.message_id }); } catch {}
     return true;
   }
 
@@ -215,7 +212,8 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
       state.screen = "characteristics";
       state.selected_characteristic_id = null;
       await scenarios.clear(state);
-      return false;
+      await scenarios.finish(t, db, state);
+      return true;
     }
     return false;
   }
