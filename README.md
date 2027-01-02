@@ -50,4 +50,4 @@ Runtime-конфигурация Worker:
 
 ## Стандарты проекта
 
-Проект наследует применимые правила [Project Standards](https://github.com/porugalsaskotom/project-standards). В этом репозитории хранятся только инструкции и решения, специфичные для Recordbook. Начните с [AGENTS.md](AGENTS.md).
+Проект наследует применимые правила [Project Standards](https://github.com/porugalsaskotom/project-standards). В частности, списки, одно-сообщенческие сценарии создания и редактирования и обязательная кнопка отмены регулируются [общим стандартом интерфейса Telegram-ботов](https://github.com/porugalsaskotom/project-standards/blob/main/project-workflow/telegram-bot-interface.md). В этом репозитории хранятся только инструкции и решения, специфичные для Recordbook. Начните с [AGENTS.md](AGENTS.md).
