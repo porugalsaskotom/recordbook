@@ -105,7 +105,7 @@ async function render(t,db,s){
    if(!o){s.screen="category";s.current_object_id=null;return render(t,db,s);}
    title="<b>"+esc(o.name)+(p.project_type==="collection"?" · "+o.quantity:"")+"</b>";
    if(p.project_type==="collection")actions.push([button("+ количество","quantity_add")]);
-   else actions.push([button("значения характеристик","object_values")]);
+   else rows.push([button("значения характеристик","object_values")]);
    actions.push([button("✏️","object_rename"),button("🗑","object_delete")]);
   } else if(s.screen==="object_values"){
    const cs=await db.prepare("SELECT c.id,c.name,(SELECT group_concat(v.name, ', ') FROM object_characteristic_values x JOIN characteristic_values v ON v.id=x.characteristic_value_id WHERE x.object_id=? AND x.characteristic_id=c.id) chosen FROM characteristics c WHERE c.project_id=? ORDER BY c.id").bind(s.current_object_id,p.id).all();
