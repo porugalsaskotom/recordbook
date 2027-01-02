@@ -19,7 +19,7 @@ export function createScenarioTextInput({ scenarios, copy, nameOk, maxQuantity, 
     }
     if (action === "quantity_add") {
       const quantity = Number(value);
-      if (!/^\\d+$/.test(value) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > maxQuantity) {
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > maxQuantity) {
         await startText(t, db, state, action, "object", id, copy.invalidQuantity); return true;
       }
       await db.prepare("UPDATE objects SET quantity=quantity+? WHERE id=? AND project_id=? AND quantity<=?")
