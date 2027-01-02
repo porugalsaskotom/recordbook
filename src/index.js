@@ -1,4 +1,5 @@
 import { createScenarioManager } from "./application/scenario-manager.js";
+import { createRecordbookScenarios } from "./application/recordbook-scenarios.js";
 import { COPY } from "./copy.js";
 const OWNER_ID="OWNER_TELEGRAM_ID", PATH="/webhook", LEASE=300, MAX=Number.MAX_SAFE_INTEGER;
 const res=(s,t)=>new Response(t,{status:s});
@@ -133,85 +134,14 @@ async function render(t,db,s){
 const scenarios=createScenarioManager({screen,render,save});
 async function ask(t,db,s,action,targetType,targetId,text){return scenarios.start(t,db,s,{name:action,action,targetType,targetId,text,rows:[]});}
 async function start(t,db,chat){let s=await state(db,chat);if(!s){const m=await api(t,"sendMessage",{chat_id:chat,text:"проекты"});s={chat_id:String(chat),main_message_id:m.result.message_id,actions_message_id:null,characteristics_message_id:null,screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null};}else Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null,flow_name:null,flow_origin_json:null});await save(db,s);await render(t,db,s);}
-async function textInput(t,db,m){
- const s=await state(db,m.chat.id);if(!s?.pending_action)return;
- const a=s.pending_action,v=m.text.trim(),id=s.pending_target_id;
- const target=s.pending_target_type==="category"?"categories":s.pending_target_type==="object"?"objects":null;
- if(target){
-  const row=await db.prepare(`SELECT id FROM ${target} WHERE id=? AND project_id=?`).bind(id,s.current_project_id).first();
-  if(!row){s.pending_action=s.pending_target_type=s.pending_target_id=null;await save(db,s);return render(t,db,s);}
- }
- if(a==="quantity_add"){const n=Number(v);if(!/^\d+$/.test(v)||!Number.isSafeInteger(n)||n<1)return ask(t,db,s,a,"object",id,COPY.invalidQuantity);await db.prepare("UPDATE objects SET quantity=quantity+? WHERE id=? AND project_id=? AND quantity<=?").bind(n,id,s.current_project_id,MAX-n).run();}
- else {if(!nameOk(v))return ask(t,db,s,a,s.pending_target_type,id,COPY.invalidName);
- if(a==="project_add"){await db.prepare("INSERT INTO projects(name,project_type) VALUES(?,?)").bind(v,s.pending_target_type).run();}
- if(a==="category_add"){
-  if(s.current_category_id!==null){const parent=await db.prepare("SELECT category_type FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,s.current_project_id).first();if(!parent||parent.category_type!=="categories")throw Error("category does not accept child categories");}
-  await db.prepare("INSERT INTO categories(project_id,parent_id,name,category_type) VALUES(?,?,?,?)").bind(s.current_project_id,s.current_category_id,v,s.pending_target_type).run();
- }
- if(a==="object_add"){
-  const p=await db.prepare("SELECT project_type FROM projects WHERE id=?").bind(s.current_project_id).first();
-  if(!p)throw Error("project no longer exists");
-  if(s.current_category_id!==null){const parent=await db.prepare("SELECT category_type FROM categories WHERE id=? AND project_id=?").bind(s.current_category_id,s.current_project_id).first();if(!parent||parent.category_type!=="objects")throw Error("category does not accept objects");}
-  await db.prepare("INSERT INTO objects(project_id,category_id,name,quantity) VALUES(?,?,?,?)").bind(s.current_project_id,s.current_category_id,v,p.project_type==="collection"?1:null).run();
- }
- if(a==="category_rename")await db.prepare("UPDATE categories SET name=? WHERE id=? AND project_id=?").bind(v,id,s.current_project_id).run();
- if(a==="object_rename")await db.prepare("UPDATE objects SET name=? WHERE id=? AND project_id=?").bind(v,id,s.current_project_id).run();
- if(a==="characteristic_add")await db.prepare("INSERT INTO characteristics(project_id,name,selection_type) VALUES(?,?,?)").bind(s.current_project_id,v,s.pending_target_type).run();
- if(a==="value_add")await db.prepare("INSERT INTO characteristic_values(project_id,characteristic_id,name) VALUES(?,?,?)").bind(s.current_project_id,s.selected_characteristic_id,v).run();
- }
- await scenarios.finish(t,db,s);try{await api(t,"deleteMessage",{chat_id:m.chat.id,message_id:m.message_id});}catch{}
-}
+const recordbookScenarios=createRecordbookScenarios({scenarios,button,copy:COPY,nameOk,maxQuantity:MAX,api});
+async function textInput(t,db,m){return recordbookScenarios.textInput(t,db,m);}
 async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_query_id:q.id});}catch{}const s=await state(db,q.message.chat.id);if(!s||![s.main_message_id,s.actions_message_id,s.characteristics_message_id].includes(q.message.message_id))return;const [a,v]=String(q.data).split(":"),id=Number(v);
  if(a==="scenario"&&v==="cancel")return scenarios.cancel(t,db,s);if(a==="back"){s.pending_action=s.pending_target_type=s.pending_target_id=null;if(v==="projects"){await db.prepare("DELETE FROM navigation_history WHERE chat_id=?").bind(s.chat_id).run();Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null});}else{const count=v==="2"?2:1;for(let i=0;i<count;i++)await goBack(db,s);}await save(db,s);return render(t,db,s);}if(a==="cancel")return scenarios.cancel(t,db,s);
+ if(await recordbookScenarios.handleCallback(t,db,s,a,v))return;
  if(a==="project"){const p=await db.prepare("SELECT id FROM projects WHERE id=?").bind(id).first();if(!p)return;await db.prepare("DELETE FROM navigation_history WHERE chat_id=?").bind(s.chat_id).run();s.current_project_id=id;s.current_category_id=s.current_object_id=null;s.selected_characteristic_id=s.selected_value_id=null;s.screen="project";}
  else if(a==="category"){const c=await db.prepare("SELECT id FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.current_category_id=id;s.screen="category";await history(db,s);}
  else if(a==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!o)return;s.current_object_id=id;s.current_category_id=o.category_id;s.screen="object";await history(db,s);}
- else if(a==="project_add"){return scenarios.start(t,db,s,{name:"project_creation",action:"project_type",text:"выбери тип проекта",rows:[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")]]});}
- else if(a==="project_type"){if(!["collection","database"].includes(v))return render(t,db,s);return ask(t,db,s,"project_add",v,"new","введи название проекта");}
- else if(a==="category_rename")return ask(t,db,s,"category_rename","category",s.current_category_id,COPY.promptRename);
- else if(a==="project_delete"){
-  return scenarios.start(t,db,s,{name:"project_deletion",action:"project_delete",targetType:"project",targetId:s.current_project_id,text:"удалить проект и всё его содержимое?",rows:[[button("🗑","project_delete_yes")]]});
- }
- else if(a==="project_delete_yes"){
-  if(s.pending_action!=="project_delete"||s.pending_target_type!=="project"||Number(s.pending_target_id)!==Number(s.current_project_id))return render(t,db,s);
-  const id=s.current_project_id;
-  await db.batch([
-   db.prepare("DELETE FROM navigation_history WHERE chat_id=? AND project_id=?").bind(s.chat_id,id),
-   db.prepare("DELETE FROM projects WHERE id=?").bind(id),
-   db.prepare("UPDATE user_state SET current_project_id=NULL,current_category_id=NULL,current_object_id=NULL,selected_characteristic_id=NULL,selected_value_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id)
-  ]);
-  Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null,flow_name:null,flow_origin_json:null});
- }
- else if(a==="category_delete"){return scenarios.start(t,db,s,{name:"category_deletion",action:"category_delete",targetType:"category",targetId:s.current_category_id,text:COPY.confirmDeleteCategory,rows:[[button(COPY.confirmDelete,"category_delete_yes")]]});}
- else if(a==="category_delete_yes"){
-  if(s.pending_action!=="category_delete"||s.pending_target_type!=="category"||!s.pending_target_id)return;
-  const c=await db.prepare("SELECT parent_id FROM categories WHERE id=? AND project_id=?").bind(s.pending_target_id,s.current_project_id).first();if(!c)return;
-  const id=s.pending_target_id;
-  await db.batch([
-   db.prepare("UPDATE user_state SET current_category_id=NULL,current_object_id=NULL,selected_characteristic_id=NULL,selected_value_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
-   db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=? AND project_id=? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id WHERE c.project_id=?) DELETE FROM objects WHERE category_id IN (SELECT id FROM tree)").bind(id,s.current_project_id,s.current_project_id),
-   db.prepare("WITH RECURSIVE tree(id) AS (SELECT id FROM categories WHERE id=? AND project_id=? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id=t.id WHERE c.project_id=?) DELETE FROM categories WHERE id IN (SELECT id FROM tree)").bind(id,s.current_project_id,s.current_project_id)
-  ]);
-  s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;scenarios.clear(s);s.screen=c.parent_id===null?"project":"category";
- }
- else if(a==="mixed_add"){return scenarios.start(t,db,s,{name:"mixed_item_creation",action:"mixed_add",text:"что добавить?",rows:[[button("категория","mixed_category")],[button("объект","mixed_object")]]});}
- else if(a==="mixed_category"){return scenarios.step(t,db,s,{action:"category_type",text:"что будет внутри категории?",rows:[[button("категории","category_type:categories")],[button("объекты","category_type:objects")]]});}
- else if(a==="mixed_object")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
- else if(a==="category_add"){return scenarios.start(t,db,s,{name:"category_creation",action:"category_type",text:"что будет внутри категории?",rows:[[button("категории","category_type:categories")],[button("объекты","category_type:objects")]]});}
- else if(a==="category_type"){if(!["categories","objects"].includes(v))return render(t,db,s);return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);}
- else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
- else if(a==="quantity_add")return ask(t,db,s,"quantity_add","object",s.current_object_id,COPY.promptAddQuantity);
- else if(a==="object_rename")return ask(t,db,s,"object_rename","object",s.current_object_id,COPY.promptRename);
- else if(a==="object_delete"){return scenarios.start(t,db,s,{name:"object_deletion",action:"object_delete",targetType:"object",targetId:s.current_object_id,text:COPY.confirmDeleteObject,rows:[[button(COPY.confirmDelete,"object_delete_yes")]]});}
- else if(a==="object_delete_yes"){
-  if(s.pending_action!=="object_delete"||s.pending_target_type!=="object"||!s.pending_target_id)return;
-  const id=s.pending_target_id;
-  await db.batch([
-   db.prepare("UPDATE user_state SET current_object_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
-   db.prepare("DELETE FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id)
-  ]);
-  s.screen="category";s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;scenarios.clear(s);
- }
  else if(a==="object_values"){s.screen="object_values";await history(db,s);}
  else if(a==="object_char"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="object_value_choices";await history(db,s);}
  else if(a==="assign_value"){
@@ -230,18 +160,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   return render(t,db,s);
  }
  else if(a==="characteristics"){s.screen="characteristics";await history(db,s);}
- else if(a==="characteristic_add"){return scenarios.start(t,db,s,{name:"characteristic_creation",action:"characteristic_type",text:"выбери тип характеристики",rows:[[button("одно значение","characteristic_type:single")],[button("несколько значений","characteristic_type:multiple")]]});}
- else if(a==="characteristic_type"){if(!["single","multiple"].includes(v))return render(t,db,s);return ask(t,db,s,"characteristic_add",v,null,"введи название характеристики");}
  else if(a==="characteristic"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="characteristic";await history(db,s);}
- else if(a==="value_add")return ask(t,db,s,"value_add",null,null,"введи название значения");
- else if(a==="characteristic_delete"){
-  const id=s.selected_characteristic_id;
-  await db.batch([
-   db.prepare("UPDATE user_state SET selected_characteristic_id=NULL,selected_value_id=NULL,pending_action=NULL,pending_target_type=NULL,pending_target_id=NULL WHERE chat_id=?").bind(s.chat_id),
-   db.prepare("DELETE FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id)
-  ]);
-  s.screen="characteristics";s.selected_characteristic_id=null;
- }
  else if(a==="value")return;
  else return;
  await save(db,s);await render(t,db,s);
