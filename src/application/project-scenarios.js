@@ -9,7 +9,7 @@ export function createProjectScenarios({ scenarios, button, copy }) {
     }
     if (action === "project_type") {
       if (!["collection", "database"].includes(value)) return true;
-      await startText({ scenarios, state, t, db, action: "project_add", targetType: value, targetId: "new", text: copy.promptAddProject });
+      await startText({ scenarios, state, t, db, action: "project_add", targetType: value, targetId: "new", text: copy.promptProjectName });
       return true;
     }
     if (action === "project_delete") {
