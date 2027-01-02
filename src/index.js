@@ -166,12 +166,11 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
  if(a==="project"){const p=await db.prepare("SELECT id FROM projects WHERE id=?").bind(id).first();if(!p)return;await db.prepare("DELETE FROM navigation_history WHERE chat_id=?").bind(s.chat_id).run();s.current_project_id=id;s.current_category_id=s.current_object_id=null;s.selected_characteristic_id=s.selected_value_id=null;s.screen="project";}
  else if(a==="category"){const c=await db.prepare("SELECT id FROM categories WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.current_category_id=id;s.screen="category";await history(db,s);}
  else if(a==="object"){const o=await db.prepare("SELECT * FROM objects WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!o)return;s.current_object_id=id;s.current_category_id=o.category_id;s.screen="object";await history(db,s);}
- else if(a==="project_add"){await screen(t,s,"<b>действия</b>\\nвыбери тип проекта",[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")],[button("← отмена","cancel")]]);await save(db,s);return;}
+ else if(a==="project_add"){return scenarios.start(t,db,s,{name:"project_creation",action:"project_type",text:"выбери тип проекта",rows:[[button("коллекция","project_type:collection")],[button("база объектов","project_type:database")]]});}
  else if(a==="project_type"){if(!["collection","database"].includes(v))return render(t,db,s);return ask(t,db,s,"project_add",v,"new","введи название проекта");}
  else if(a==="category_rename")return ask(t,db,s,"category_rename","category",s.current_category_id,COPY.promptRename);
  else if(a==="project_delete"){
-  s.pending_action="project_delete";s.pending_target_type="project";s.pending_target_id=s.current_project_id;await save(db,s);
-  await screen(t,s,"<b>действия</b>\nудалить проект и всё его содержимое?",[[button("🗑","project_delete_yes")],[button("← отмена","cancel")]]);await save(db,s);return;
+  return scenarios.start(t,db,s,{name:"project_deletion",action:"project_delete",targetType:"project",targetId:s.current_project_id,text:"удалить проект и всё его содержимое?",rows:[[button("🗑","project_delete_yes")]]});
  }
  else if(a==="project_delete_yes"){
   if(s.pending_action!=="project_delete"||s.pending_target_type!=="project"||Number(s.pending_target_id)!==Number(s.current_project_id))return render(t,db,s);
@@ -183,7 +182,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   ]);
   Object.assign(s,{screen:"projects",current_project_id:null,current_category_id:null,current_object_id:null,selected_characteristic_id:null,selected_value_id:null,pending_action:null,pending_target_type:null,pending_target_id:null});
  }
- else if(a==="category_delete"){s.pending_action="category_delete";s.pending_target_type="category";s.pending_target_id=s.current_category_id;await screen(t,s,"<b>действия</b>\n"+COPY.confirmDeleteCategory,[[button(COPY.confirmDelete,"category_delete_yes")],[button("← отмена","cancel")]]);await save(db,s);return;}
+ else if(a==="category_delete"){return scenarios.start(t,db,s,{name:"category_deletion",action:"category_delete",targetType:"category",targetId:s.current_category_id,text:COPY.confirmDeleteCategory,rows:[[button(COPY.confirmDelete,"category_delete_yes")]]});}
  else if(a==="category_delete_yes"){
   if(s.pending_action!=="category_delete"||s.pending_target_type!=="category"||!s.pending_target_id)return;
   const c=await db.prepare("SELECT parent_id FROM categories WHERE id=? AND project_id=?").bind(s.pending_target_id,s.current_project_id).first();if(!c)return;
@@ -195,15 +194,15 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   ]);
   s.current_category_id=c.parent_id;s.current_object_id=null;s.pending_action=s.pending_target_type=s.pending_target_id=null;s.screen=c.parent_id===null?"project":"category";
  }
- else if(a==="mixed_add"){await screen(t,s,"<b>действия</b>\\nчто добавить?",[[button("категория","mixed_category")],[button("объект","mixed_object")],[button("← отмена","cancel")]]);await save(db,s);return;}
- else if(a==="mixed_category"){await screen(t,s,"<b>действия</b>\\nчто будет внутри категории?",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);s.pending_action="category_add";s.pending_target_type=null;s.pending_target_id=null;await save(db,s);return;}
+ else if(a==="mixed_add"){return scenarios.start(t,db,s,{name:"mixed_item_creation",action:"mixed_add",text:"что добавить?",rows:[[button("категория","mixed_category")],[button("объект","mixed_object")]]});}
+ else if(a==="mixed_category"){return scenarios.step(t,db,s,{action:"category_type",text:"что будет внутри категории?",rows:[[button("категории","category_type:categories")],[button("объекты","category_type:objects")]]});}
  else if(a==="mixed_object")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
- else if(a==="category_add"){await screen(t,s,"<b>действия</b>\\nчто будет внутри категории?",[[button("категории","category_type:categories")],[button("объекты","category_type:objects")],[button("← отмена","cancel")]]);await save(db,s);return;}
+ else if(a==="category_add"){return scenarios.start(t,db,s,{name:"category_creation",action:"category_type",text:"что будет внутри категории?",rows:[[button("категории","category_type:categories")],[button("объекты","category_type:objects")]]});}
  else if(a==="category_type"){if(!["categories","objects"].includes(v))return render(t,db,s);return ask(t,db,s,"category_add",v,null,COPY.promptAddCategory);}
  else if(a==="object_add")return ask(t,db,s,"object_add",null,null,COPY.promptAddObject);
  else if(a==="quantity_add")return ask(t,db,s,"quantity_add","object",s.current_object_id,COPY.promptAddQuantity);
  else if(a==="object_rename")return ask(t,db,s,"object_rename","object",s.current_object_id,COPY.promptRename);
- else if(a==="object_delete"){s.pending_action="object_delete";s.pending_target_type="object";s.pending_target_id=s.current_object_id;await screen(t,s,"<b>действия</b>\\n"+COPY.confirmDeleteObject,[[button(COPY.confirmDelete,"object_delete_yes")],[button("← отмена","cancel")]]);await save(db,s);return;}
+ else if(a==="object_delete"){return scenarios.start(t,db,s,{name:"object_deletion",action:"object_delete",targetType:"object",targetId:s.current_object_id,text:COPY.confirmDeleteObject,rows:[[button(COPY.confirmDelete,"object_delete_yes")]]});}
  else if(a==="object_delete_yes"){
   if(s.pending_action!=="object_delete"||s.pending_target_type!=="object"||!s.pending_target_id)return;
   const id=s.pending_target_id;
@@ -231,7 +230,7 @@ async function click(t,db,q){try{await api(t,"answerCallbackQuery",{callback_que
   return render(t,db,s);
  }
  else if(a==="characteristics"){s.screen="characteristics";await history(db,s);}
- else if(a==="characteristic_add"){await screen(t,s,"<b>действия</b>\\nвыбери тип характеристики",[[button("одно значение","characteristic_type:single")],[button("несколько значений","characteristic_type:multiple")],[button("← отмена","cancel")]]);await save(db,s);return;}
+ else if(a==="characteristic_add"){return scenarios.start(t,db,s,{name:"characteristic_creation",action:"characteristic_type",text:"выбери тип характеристики",rows:[[button("одно значение","characteristic_type:single")],[button("несколько значений","characteristic_type:multiple")]]});}
  else if(a==="characteristic_type"){if(!["single","multiple"].includes(v))return render(t,db,s);return ask(t,db,s,"characteristic_add",v,null,"введи название характеристики");}
  else if(a==="characteristic"){const c=await db.prepare("SELECT id FROM characteristics WHERE id=? AND project_id=?").bind(id,s.current_project_id).first();if(!c)return;s.selected_characteristic_id=id;s.screen="characteristic";await history(db,s);}
  else if(a==="value_add")return ask(t,db,s,"value_add",null,null,"введи название значения");
