@@ -88,8 +88,8 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
   async function handleCallback(t, db, state, action, value) {
     const id = Number(value);
     if (action === "project_add") {
-      await scenarios.start(t, db, state, { name: "project_creation", action: "project_type", text: "выбери тип проекта",
-        rows: [[button("коллекция", "project_type:collection")], [button("база объектов", "project_type:database")]] });
+      await scenarios.start(t, db, state, { name: "project_creation", action: "project_type", text: copy.promptProjectType,
+        rows: [[button(copy.projectTypeCollection, "project_type:collection")], [button(copy.projectTypeDatabase, "project_type:database")]] });
       return true;
     }
     if (action === "project_type") {
@@ -104,7 +104,7 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
     if (action === "project_delete") {
       await scenarios.start(t, db, state, { name: "project_deletion", action: "project_delete",
         targetType: "project", targetId: state.current_project_id,
-        text: "удалить проект и всё его содержимое?", rows: [[button("🗑 удалить", "project_delete_yes")]] });
+        text: copy.confirmDeleteProject, rows: [[button(copy.confirmDelete, "project_delete_yes")]] });
       return true;
     }
     if (action === "project_delete_yes") {
@@ -145,13 +145,13 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
       return true;
     }
     if (action === "mixed_add") {
-      await scenarios.start(t, db, state, { name: "mixed_item_creation", action: "mixed_add", text: "что добавить?",
-        rows: [[button("категория", "mixed_category")], [button("объект", "mixed_object")]] });
+      await scenarios.start(t, db, state, { name: "mixed_item_creation", action: "mixed_add", text: copy.promptMixedItemType,
+        rows: [[button(copy.mixedItemCategory, "mixed_category")], [button(copy.mixedItemObject, "mixed_object")]] });
       return true;
     }
     if (action === "mixed_category") {
-      await scenarios.step(t, db, state, { action: "category_type", text: "что будет внутри категории?",
-        rows: [[button("категории", "category_type:categories")], [button("объекты", "category_type:objects")]] });
+      await scenarios.step(t, db, state, { action: "category_type", text: copy.promptNestedCategoryType,
+        rows: [[button(copy.categoryTypeCategories, "category_type:categories")], [button(copy.categoryTypeObjects, "category_type:objects")]] });
       return true;
     }
     if (action === "mixed_object" || action === "object_add") {
@@ -159,8 +159,8 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
       return true;
     }
     if (action === "category_add") {
-      await scenarios.start(t, db, state, { name: "category_creation", action: "category_type", text: "что будет внутри категории?",
-        rows: [[button("категории", "category_type:categories")], [button("объекты", "category_type:objects")]] });
+      await scenarios.start(t, db, state, { name: "category_creation", action: "category_type", text: copy.promptNestedCategoryType,
+        rows: [[button(copy.categoryTypeCategories, "category_type:categories")], [button(copy.categoryTypeObjects, "category_type:objects")]] });
       return true;
     }
     if (action === "category_type") {
@@ -193,17 +193,17 @@ export function createRecordbookScenarios({ scenarios, button, copy, nameOk, max
     }
     if (action === "characteristic_add") {
       await scenarios.start(t, db, state, { name: "characteristic_creation", action: "characteristic_type",
-        text: "выбери тип характеристики",
-        rows: [[button("одно значение", "characteristic_type:single")], [button("несколько значений", "characteristic_type:multiple")]] });
+        text: copy.promptCharacteristicType,
+        rows: [[button(copy.characteristicTypeSingle, "characteristic_type:single")], [button(copy.characteristicTypeMultiple, "characteristic_type:multiple")]] });
       return true;
     }
     if (action === "characteristic_type") {
       if (!["single", "multiple"].includes(value)) return true;
-      await startText(t, db, state, "characteristic_add", value, null, "введи название характеристики");
+      await startText(t, db, state, "characteristic_add", value, null, copy.promptCharacteristicName);
       return true;
     }
     if (action === "value_add") {
-      await startText(t, db, state, "value_add", null, null, "введи название значения");
+      await startText(t, db, state, "value_add", null, null, copy.promptValueName);
       return true;
     }
     if (action === "characteristic_delete") {
